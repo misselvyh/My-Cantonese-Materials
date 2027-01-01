@@ -35,6 +35,7 @@ const lessonPrefsSchema = z.object({
   // Lyrics display, like a lesson: jyutping, translation, vocabulary
   // and teacher's notes can each be shown or hidden in the lyrics
   // modal. All shown by default (the previous fixed display).
+  lyricsChars: z.boolean().default(true),
   lyricsJyut: z.boolean().default(true),
   lyricsTrans: z.boolean().default(true),
   lyricsVocab: z.boolean().default(true),
@@ -108,7 +109,7 @@ const DEFAULT_STATE: z.infer<typeof stateSchema> = {
   lang: "en",
   xp: 0,
   progress: { done: {}, visited: {}, linesHeard: {}, lastLesson: -1 },
-  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
+  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
   gameResults: {},
   srs: {},
   learning: { marked: {}, lists: [] },
@@ -424,8 +425,8 @@ async function publicProfile(
     nationality,
     email,
     avatar: profile.avatar,
-    isAdmin: profile.isAdmin === 1,
-    isSuperAdmin: false,
+    isAdmin: profile.isAdmin === 1 || profile.isSuperAdmin === 1,
+    isSuperAdmin: profile.isSuperAdmin === 1,
     mustChangePassword: false,
     createdAt: profile.createdAt.toISOString(),
     lastLoginAt: profile.lastLoginAt
@@ -757,13 +758,16 @@ function resetCodeEmail(username: string, code: string) {
 }
 
 /* Issues a fresh one-time code for a profile (cancelling any
-   pending/issued one): 8 unambiguous characters, only its SHA-256
-   hash stored, 48-hour expiry. Shared by the automatic email path
-   and the manual Admin → Users issuance. */
+   pending/issued/emailed one): 8 unambiguous characters, only its
+   SHA-256 hash stored, 48-hour expiry. Shared by the automatic
+   email path (status "emailed": sent on the learner's request, no
+   manual action, code never shown in Admin) and the manual
+   Admin → Users fallback (status "issued"). */
 async function issueResetCodeForProfile(
   ctx: Ctx,
   profile: ProfileRow,
-): Promise<string> {
+  opts: { status?: string; emailStatus?: string } = {},
+): Promise<{ code: string; requestId: string }> {
   const db = ctx.db<typeof schema>();
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   const bytes = new Uint8Array(8);
@@ -778,24 +782,47 @@ async function issueResetCodeForProfile(
     .where(eq(schema.passwordResetRequests.profileId, profile.id))
     .orderBy(desc(schema.passwordResetRequests.requestedAt));
   for (const r of existing) {
-    if (r.status === "pending" || r.status === "issued")
+    if (r.status === "pending" || r.status === "issued" || r.status === "emailed")
       await db
         .update(schema.passwordResetRequests)
         .set({ status: "cancelled", codeHash: "", resolvedAt: now })
         .where(eq(schema.passwordResetRequests.id, r.id));
   }
+  const requestId = randomHex(16);
   await db.insert(schema.passwordResetRequests).values({
-    id: randomHex(16),
+    id: requestId,
     profileId: profile.id,
     username: profile.username,
-    status: "issued",
+    status: opts.status ?? "issued",
     codeHash: await sha256Hex(code),
     codeExpiresAt: new Date(now.getTime() + 48 * 3600_000),
     codeAttempts: 0,
     requestedAt: now,
     issuedAt: now,
+    emailStatus: opts.emailStatus ?? "",
   });
-  return code;
+  return { code, requestId };
+}
+
+/* Traces the automatic-email outcome on the request row so Admin
+   → Users shows exactly what happened (sent / provider refusal /
+   not configured / no address / throttled) instead of a silent
+   manual-looking request. */
+async function traceResetEmail(
+  ctx: Ctx,
+  requestId: string,
+  emailStatus: string,
+  emailError: string,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db
+    .update(schema.passwordResetRequests)
+    .set({
+      emailStatus,
+      emailError: emailError.slice(0, 300),
+      emailSentAt: emailStatus === "sent" ? new Date() : null,
+    })
+    .where(eq(schema.passwordResetRequests.id, requestId));
 }
 
 /* --- Anti-bot arithmetic challenge --- */
@@ -969,7 +996,23 @@ function sessionStateKey(session: Session): string {
 function sessionIsAdmin(session: Session | null): boolean {
   if (!session) return false;
   if (session.kind === "admin") return session.admin.isDefault !== 1;
-  return session.profile.isAdmin === 1;
+  return session.profile.isAdmin === 1 || session.profile.isSuperAdmin === 1;
+}
+
+/* Super-admin (Lam, 2027-01-01): the preconfigured "admin" account
+   (permanent rights, once its default password is changed) or a
+   profile designated super-admin by a super-admin. Only a
+   super-admin designates roles (super-admin / admin / learner)
+   or deletes accounts; a plain admin can do neither — enforced
+   here on the server, not only hidden in the UI. */
+function sessionIsSuperAdmin(session: Session | null): boolean {
+  if (!session) return false;
+  if (session.kind === "admin") return session.admin.isDefault !== 1;
+  return session.profile.isSuperAdmin === 1;
+}
+
+function actorIsSuperAdmin(actor: AdminActor): boolean {
+  return actor.kind === "admin" || actor.profile.isSuperAdmin === 1;
 }
 
 /* The preconfigured super-admin account ("admin"): created
@@ -1158,11 +1201,29 @@ async function requireAdmin(
       );
     return { kind: "admin" };
   }
-  if (session?.kind === "profile" && session.profile.isAdmin === 1)
+  if (
+    session?.kind === "profile" &&
+    (session.profile.isAdmin === 1 || session.profile.isSuperAdmin === 1)
+  )
     return { kind: "profile", profile: session.profile };
   throw new Error(
     "Admin only: sign in with an account that has admin rights (Profile tab).",
   );
+}
+
+/* Super-admin gate for role designation and account deletion
+   (Lam, 2027-01-01): a plain admin is refused here even if a
+   stale or crafted client sends the action. */
+async function requireSuperAdmin(
+  ctx: Ctx,
+  authToken?: string,
+): Promise<AdminActor> {
+  const actor = await requireAdmin(ctx, authToken);
+  if (!actorIsSuperAdmin(actor))
+    throw new Error(
+      "Super-admin only: a plain admin cannot delete accounts or change roles.",
+    );
+  return actor;
 }
 
 async function requireSession(
@@ -1253,7 +1314,7 @@ async function duelPlayers(ctx: Ctx): Promise<DuelPlayer[]> {
         id: p.id,
         username: p.username,
         avatar: p.avatar,
-        isAdmin: p.isAdmin === 1,
+        isAdmin: p.isAdmin === 1 || p.isSuperAdmin === 1,
         gender: await decryptField(ctx, p.gender),
         nationality: await decryptField(ctx, p.nationality),
       })),
@@ -1284,7 +1345,8 @@ function eligibleOpponents(
 function sessionIsAdminAccount(session: Session): boolean {
   return (
     session.kind === "admin" ||
-    (session.kind === "profile" && session.profile.isAdmin === 1)
+    (session.kind === "profile" &&
+      (session.profile.isAdmin === 1 || session.profile.isSuperAdmin === 1))
   );
 }
 
@@ -2762,6 +2824,7 @@ export const Actions = {
       state: stateSchema,
       saved: z.boolean(),
       isAdmin: z.boolean(),
+      isSuperAdmin: z.boolean(),
       user: publicUserSchema.nullable(),
       adminSetupRequired: z.boolean(),
       voice: voiceStatusSchema,
@@ -2783,6 +2846,7 @@ export const Actions = {
         saved,
         // Admin panel: signed-in admin-rights accounts only.
         isAdmin: sessionIsAdmin(session),
+        isSuperAdmin: sessionIsSuperAdmin(session),
         user: session
           ? session.kind === "admin"
             ? await publicAdmin(ctx, session.admin)
@@ -4501,14 +4565,15 @@ export const Actions = {
 
   adminExportBackup: defineAction({
     description:
-      "Admin only: exports a backup of the app — catalogue books/volumes/lessons overlay, vocabulary edits, cached playlist tracks, song lyrics with their annotations, module settings, and the user accounts (learner profiles with personal information, password hashes and saved progress, the admin account, the contact messages and the duels) so accounts can be restored in another copy. The file therefore contains personal information: keep it private. The client merges in the built-in lessons, vocabulary and playlist snapshot before downloading the JSON file.",
+      "Admin only: exports a backup of the app — catalogue books/volumes/lessons overlay, vocabulary edits, cached playlist tracks, song lyrics with their annotations, module settings, contact messages and duels. The user accounts section (learner profiles with personal information, password hashes, roles and saved progress, plus the admin account) is included for a super-admin only: a plain admin's export carries no account credentials or personal information, since only a super-admin may delete or re-role accounts. Keep the file private. The client merges in the built-in lessons, vocabulary and playlist snapshot before downloading the JSON file.",
     request: z.object({ authToken: authTokenSchema }),
     response: z.object({
       backup: z.record(z.string(), z.unknown()),
       counts: backupCountsSchema,
     }),
     async handler(ctx, args) {
-      await requireAdmin(ctx, args.authToken);
+      const actor = await requireAdmin(ctx, args.authToken);
+      const includeUsers = actorIsSuperAdmin(actor);
       const db = ctx.db<typeof schema>();
       const [
         books,
@@ -4564,7 +4629,8 @@ export const Actions = {
             nationality: pub.nationality,
             email: pub.email,
             avatar: profile.avatar,
-            isAdmin: profile.isAdmin === 1,
+            isAdmin: profile.isAdmin === 1 || profile.isSuperAdmin === 1,
+            isSuperAdmin: profile.isSuperAdmin === 1,
             createdAt: profile.createdAt.toISOString(),
             lastLoginAt: pub.lastLoginAt,
             state: row ? parseStateRow(row) : null,
@@ -4652,8 +4718,8 @@ export const Actions = {
           culturalNotes: await loadCulturalNotes(ctx),
         },
         users: {
-          profiles: exportedUsers,
-          admin: adminRow
+          profiles: includeUsers ? exportedUsers : [],
+          admin: includeUsers && adminRow
             ? {
                 passwordHash: adminRow.passwordHash,
                 isDefault: adminRow.isDefault === 1,
@@ -4708,7 +4774,7 @@ export const Actions = {
           vocabulary: vocabOverrides.length,
           playlistTracks: playlistTracks.length,
           lyrics: lyrics.filter((row) => row.lyricsText.trim()).length,
-          users: exportedUsers.length,
+          users: includeUsers ? exportedUsers.length : 0,
         },
       };
     },
@@ -4716,7 +4782,7 @@ export const Actions = {
 
   adminImportBackup: defineAction({
     description:
-      "Admin only: restores a backup file previously exported from this app (lessons, vocabulary, playlist, lyrics, module settings, cultural notes, user accounts with their progress, contact messages and duels). Mode merge upserts what the file contains and keeps everything else; mode replace first deletes the selected sections' current data (for users: every learner account, never the admin account itself).",
+      "Admin only: restores a backup file previously exported from this app (lessons, vocabulary, playlist, lyrics, module settings, cultural notes, contact messages and duels). The user accounts section (accounts, roles, password hashes, progress) is restored for a super-admin only — for a plain admin it is skipped with a warning, since only a super-admin may delete or re-role accounts. Mode merge upserts what the file contains and keeps everything else; mode replace first deletes the selected sections' current data (for users: every learner account, never the admin account itself).",
     request: z.object({
       authToken: authTokenSchema,
       mode: z.enum(["merge", "replace"]).default("merge"),
@@ -4737,7 +4803,7 @@ export const Actions = {
       warnings: z.array(z.string()),
     }),
     async handler(ctx, args) {
-      await requireAdmin(ctx, args.authToken);
+      const actor = await requireAdmin(ctx, args.authToken);
       const backup = args.backup;
       if (backup.format !== "my-cantonese-materials-backup")
         throw new Error("This file is not a My Cantonese Materials backup.");
@@ -4779,6 +4845,11 @@ export const Actions = {
       };
       const db = ctx.db<typeof schema>();
       const now = new Date();
+      const restoreUsers = args.sections.users && actorIsSuperAdmin(actor);
+      if (args.sections.users && !restoreUsers)
+        warnings.push(
+          "User accounts section skipped: super-admin only (a plain admin cannot delete or re-role accounts).",
+        );
 
       if (args.sections.lessons) {
         if (args.mode === "replace") {
@@ -4976,7 +5047,7 @@ export const Actions = {
         }
       }
 
-      if (args.sections.users && usersIn.length) {
+      if (restoreUsers && usersIn.length) {
         if (args.mode === "replace") {
           await db.delete(schema.duels);
           await db.delete(schema.friendships);
@@ -5030,7 +5101,9 @@ export const Actions = {
             email: await encryptField(ctx, email),
             emailKey,
             avatar: Math.min(15, Math.max(-1, Math.trunc(backupNum(entry.avatar, -1)))),
-            isAdmin: entry.isAdmin === true ? 1 : 0,
+            isAdmin:
+              entry.isAdmin === true || entry.isSuperAdmin === true ? 1 : 0,
+            isSuperAdmin: entry.isSuperAdmin === true ? 1 : 0,
             sessionTokenHash: "",
             sessionExpiresAt: null,
             failedAttempts: 0,
@@ -5312,6 +5385,7 @@ export const Actions = {
         emailKey,
         avatar: args.avatar,
         isAdmin: 0,
+        isSuperAdmin: 0,
         sessionTokenHash: "",
         sessionExpiresAt: null,
         failedAttempts: 0,
@@ -5454,7 +5528,7 @@ export const Actions = {
       return {
         token,
         user: await publicProfile(ctx, profile),
-        isAdmin: profile.isAdmin === 1,
+        isAdmin: profile.isAdmin === 1 || profile.isSuperAdmin === 1,
         mustChangePassword: false,
       };
     },
@@ -5622,7 +5696,7 @@ export const Actions = {
 
   requestPasswordReset: defineAction({
     description:
-      "Password-reset request for a learner account (no anti-bot check; one active request per account, one-hour cooldown after dismissal, automatic sends throttled). When an email provider is configured (Admin → Users), a one-time code is issued and emailed automatically to the account address; otherwise — or if the provider refuses — the request stays pending and the administrator issues the code manually from Admin → Users. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
+      "Password-reset request for a learner account (no anti-bot check). When an email provider is configured (Admin → Users, e.g. Brevo with a verified sender domain), a one-time code is issued and emailed automatically the moment the learner asks — no manual admin action, and the code is never shown in Admin. The manual Admin → Users issuance is only the fallback when no provider is configured or the send fails; every automatic attempt is traced (email_status/email_error) for the admin. Anti-abuse throttles: no new automatic code within 10 minutes of a sent one, at most 5 automatic sends per account per 24 hours. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
     request: z.object({
       username: z.string().trim().min(1).max(40),
     }),
@@ -5652,81 +5726,96 @@ export const Actions = {
           .where(eq(schema.passwordResetRequests.profileId, profile.id))
           .orderBy(desc(schema.passwordResetRequests.requestedAt));
         const active = requests.find(
-          (r) => r.status === "pending" || r.status === "issued",
-        );
-        const lastDismissed = requests.find((r) => r.status === "dismissed");
-        const coolingDown =
-          lastDismissed?.resolvedAt &&
-          Date.now() - lastDismissed.resolvedAt.getTime() < 3600_000;
-        /* Automatic send (provider configured in Admin → Users):
-           issue + email the code right away. Throttles: a code
-           issued in the last 10 minutes is not resent, and at
-           most 5 automatic codes per account per 24 hours. If
-           the provider refuses, the fresh code is cancelled and
-           a pending request is left for the manual admin path —
-           no fake "sent" state. */
-        const settings = await loadEmailSettings(ctx);
-        const recentlyIssued =
-          active?.status === "issued" &&
-          active.issuedAt &&
-          Date.now() - active.issuedAt.getTime() < 600_000;
-        const issuedLastDay = requests.filter(
           (r) =>
-            r.issuedAt &&
-            Date.now() - r.issuedAt.getTime() < 24 * 3600_000,
-        ).length;
-        let handled = false;
-        if (
-          emailConfigured(settings) &&
-          !coolingDown &&
-          !recentlyIssued &&
-          issuedLastDay < 5
-        ) {
-          const profileEmail = await decryptField(ctx, profile.email);
-          if (profileEmail) {
-            const code = await issueResetCodeForProfile(ctx, profile);
-            const mail = resetCodeEmail(profile.username, code);
-            const result = await sendProviderEmail(ctx, {
-              to: profileEmail,
-              subject: mail.subject,
-              text: mail.text,
-            });
-            if (result.sent) {
-              handled = true;
-            } else {
-              // Provider refused: cancel the unsent code, keep a
-              // pending request for the administrator.
-              const fresh = await db
-                .select()
-                .from(schema.passwordResetRequests)
-                .where(
-                  eq(schema.passwordResetRequests.profileId, profile.id),
-                )
-                .orderBy(desc(schema.passwordResetRequests.requestedAt));
-              for (const r of fresh) {
-                if (r.status === "issued")
-                  await db
-                    .update(schema.passwordResetRequests)
-                    .set({
-                      status: "pending",
-                      codeHash: "",
-                      codeExpiresAt: null,
-                      issuedAt: null,
-                    })
-                    .where(eq(schema.passwordResetRequests.id, r.id));
-              }
-              handled = true;
-            }
-          }
+            r.status === "pending" ||
+            r.status === "issued" ||
+            r.status === "emailed",
+        );
+        /* Automatic send, immediately on the learner's request
+           (Lam, 2027-01-01: "toujours pas automatisé, nécessite
+           encore action manuelle" — no manual step may remain
+           when a provider is configured). Throttles count actual
+           sends only: a code emailed in the last 10 minutes is
+           not resent (it is still valid), at most 5 automatic
+           sends per account per 24 hours. A dismissed request no
+           longer blocks the automatic path. Every outcome is
+           traced on the request row for Admin → Users; the manual
+           issuance is the fallback only. */
+        const settings = await loadEmailSettings(ctx);
+        const now = Date.now();
+        const sentLastDay = requests.filter(
+          (r) =>
+            r.emailStatus === "sent" &&
+            r.emailSentAt &&
+            now - r.emailSentAt.getTime() < 24 * 3600_000,
+        );
+        const recentlySent = sentLastDay.some(
+          (r) => r.emailSentAt && now - r.emailSentAt.getTime() < 600_000,
+        );
+        const profileEmail = await decryptField(ctx, profile.email);
+        let traceStatus = "";
+        let traceError = "";
+        if (!emailConfigured(settings)) {
+          traceStatus = "not_configured";
+          traceError = "not_configured";
+        } else if (!profileEmail) {
+          traceStatus = "no_email";
+          traceError = "no_email";
+        } else if (recentlySent) {
+          traceStatus = "throttled";
+          traceError = "code already emailed in the last 10 minutes";
+        } else if (sentLastDay.length >= 5) {
+          traceStatus = "throttled";
+          traceError = "5 automatic codes already emailed in 24 hours";
         }
-        if (!handled && !active && !coolingDown)
+        if (!traceStatus) {
+          const { code, requestId } = await issueResetCodeForProfile(
+            ctx,
+            profile,
+            { status: "emailed", emailStatus: "sending" },
+          );
+          const mail = resetCodeEmail(profile.username, code);
+          const result = await sendProviderEmail(ctx, {
+            to: profileEmail,
+            subject: mail.subject,
+            text: mail.text,
+          });
+          if (result.sent) {
+            await traceResetEmail(ctx, requestId, "sent", "");
+          } else {
+            /* Provider refused: cancel the unsent code, keep the
+               same row pending for the manual fallback, with the
+               refusal traced — never a fake "sent" state. */
+            const db2 = ctx.db<typeof schema>();
+            await db2
+              .update(schema.passwordResetRequests)
+              .set({
+                status: "pending",
+                codeHash: "",
+                codeExpiresAt: null,
+                issuedAt: null,
+              })
+              .where(eq(schema.passwordResetRequests.id, requestId));
+            await traceResetEmail(ctx, requestId, "failed", result.error);
+          }
+        } else if (active && active.status !== "emailed") {
+          /* Keep the existing pending/issued request, but refresh
+             its trace so Admin sees why nothing was emailed. */
+          await traceResetEmail(ctx, active.id, traceStatus, traceError);
+        } else if (!active) {
           await db.insert(schema.passwordResetRequests).values({
             id: randomHex(16),
             profileId: profile.id,
             username: profile.username,
             status: "pending",
             requestedAt: new Date(),
+            emailStatus: traceStatus,
+            emailError: traceError,
           });
+        }
+        /* traceStatus with an active "emailed" request (throttled
+           resend): the code already in the inbox stays the valid
+           one; nothing new is created. */
       }
       return { ok: true, ownerReset: false, adminAccount: false };
     },
@@ -5734,7 +5823,7 @@ export const Actions = {
 
   resetPasswordWithCode: defineAction({
     description:
-      "Sets a new learner password with the one-time code issued by the administrator (48-hour expiry, 5 wrong attempts burn the code, single use; the account is signed out everywhere).",
+      "Sets a new learner password with the one-time code emailed automatically on request (or issued manually by the administrator as fallback; 48-hour expiry, 5 wrong attempts burn the code, single use; the account is signed out everywhere).",
     request: z.object({
       username: z.string().trim().min(1).max(40),
       code: z.string().trim().min(4).max(40),
@@ -5759,7 +5848,9 @@ export const Actions = {
         .from(schema.passwordResetRequests)
         .where(eq(schema.passwordResetRequests.profileId, profile.id))
         .orderBy(desc(schema.passwordResetRequests.requestedAt));
-      const issued = requests.find((r) => r.status === "issued");
+      const issued = requests.find(
+        (r) => r.status === "issued" || r.status === "emailed",
+      );
       if (
         !issued ||
         !issued.codeExpiresAt ||
@@ -5780,7 +5871,7 @@ export const Actions = {
           .update(schema.passwordResetRequests)
           .set({
             codeAttempts: attempts,
-            status: attempts >= 5 ? "burned" : "issued",
+            status: attempts >= 5 ? "burned" : issued.status,
             resolvedAt: attempts >= 5 ? new Date() : null,
           })
           .where(eq(schema.passwordResetRequests.id, issued.id));
@@ -5880,7 +5971,7 @@ export const Actions = {
 
   adminListProfiles: defineAction({
     description:
-      "Admin only: lists the preconfigured super-admin account first, then every registered learner account (username, avatar, personal information, admin flag, creation and last sign-in, XP and lessons done), plus pending/issued password-reset requests, for Admin → Users.",
+      "Admin only: lists the preconfigured super-admin account first, then every registered learner account (username, avatar, personal information, admin/super-admin flags, creation and last sign-in, XP and lessons done), plus password-reset requests with their automatic-email trace (emailed automatically / pending manual fallback / failure reason), for Admin → Users. The one-time code itself is never returned.",
     request: z.object({ authToken: authTokenSchema }),
     response: z.object({
       users: z.array(
@@ -5898,6 +5989,9 @@ export const Actions = {
           requestedAt: z.string(),
           issuedAt: z.string().nullable(),
           codeExpiresAt: z.string().nullable(),
+          emailStatus: z.string(),
+          emailError: z.string(),
+          emailSentAt: z.string().nullable(),
         }),
       ),
       adminEmail: z.string(),
@@ -5935,9 +6029,11 @@ export const Actions = {
             };
           }),
       );
-      // The preconfigured super-admin heads the list (isSuperAdmin:
-      // the client shows no grant/revoke, reset-code or delete
-      // controls for it — its rights are permanent).
+      // The preconfigured super-admin heads the list (id "admin",
+      // isSuperAdmin: the client shows no role, reset-code or
+      // delete controls for it — its rights are permanent.
+      // Promoted super-admin profiles also carry isSuperAdmin,
+      // but keep their controls for the acting super-admin).
       if (admin) {
         const row = stateByKey.get("profile:admin");
         const progress = row
@@ -5955,7 +6051,12 @@ export const Actions = {
       return {
         users,
         resetRequests: requests
-          .filter((r) => r.status === "pending" || r.status === "issued")
+          .filter(
+            (r) =>
+              r.status === "pending" ||
+              r.status === "issued" ||
+              r.status === "emailed",
+          )
           .map((r) => ({
             id: r.id,
             profileId: r.profileId,
@@ -5966,6 +6067,9 @@ export const Actions = {
             codeExpiresAt: r.codeExpiresAt
               ? r.codeExpiresAt.toISOString()
               : null,
+            emailStatus: r.emailStatus,
+            emailError: r.emailError,
+            emailSentAt: r.emailSentAt ? r.emailSentAt.toISOString() : null,
           })),
         adminEmail: admin ? await decryptField(ctx, admin.email) : "",
         emailConfig: emailStatus(await loadEmailSettings(ctx)),
@@ -5975,14 +6079,18 @@ export const Actions = {
 
   adminDeleteProfile: defineAction({
     description:
-      "Admin only: deletes a learner account with its saved progress, password-reset requests, contact messages, duels and friendships. The admin account itself cannot be deleted.",
+      "Super-admin only (a plain admin cannot delete accounts): deletes a learner account with its saved progress, password-reset requests, contact messages, duels and friendships. The preconfigured admin account and the acting super-admin's own account cannot be deleted.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      await requireAdmin(ctx, args.authToken);
+      const actor = await requireSuperAdmin(ctx, args.authToken);
+      if (args.profileId === "admin")
+        throw new Error("The preconfigured admin account cannot be deleted.");
+      if (actor.kind === "profile" && actor.profile.id === args.profileId)
+        throw new Error("You cannot delete your own account.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.duels)
@@ -6022,7 +6130,7 @@ export const Actions = {
 
   adminSetProfileAdmin: defineAction({
     description:
-      "Admin only: grants or removes administrator rights on a learner profile. An admin cannot remove their own rights; the 'admin' account always keeps its rights.",
+      "Super-admin only (a plain admin cannot promote anyone): grants plain administrator rights (isAdmin=true, super-admin flag cleared) or removes all admin rights (isAdmin=false) on a learner profile. Kept for compatibility; adminSetProfileRole is the full role control. A super-admin cannot demote themselves; the preconfigured 'admin' account always keeps its rights.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
@@ -6030,7 +6138,9 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args) {
-      const actor = await requireAdmin(ctx, args.authToken);
+      const actor = await requireSuperAdmin(ctx, args.authToken);
+      if (args.profileId === "admin")
+        throw new Error("The preconfigured admin account keeps its rights.");
       if (
         actor.kind === "profile" &&
         actor.profile.id === args.profileId &&
@@ -6040,15 +6150,59 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       await db
         .update(schema.profiles)
-        .set({ isAdmin: args.isAdmin ? 1 : 0, updatedAt: new Date() })
+        .set({
+          isAdmin: args.isAdmin ? 1 : 0,
+          isSuperAdmin: 0,
+          updatedAt: new Date(),
+        })
         .where(eq(schema.profiles.id, args.profileId));
       return { ok: true };
     },
   }),
 
+  adminSetProfileRole: defineAction({
+    description:
+      "Super-admin only: designates a user as super-admin, admin or learner (Lam, 2027-01-01). A plain admin cannot promote or demote anyone. The preconfigured 'admin' account keeps permanent super-admin rights and cannot be changed; a promoted super-admin cannot demote themselves (the preconfigured admin can change anyone else). Super-admin implies admin rights.",
+    request: z.object({
+      authToken: authTokenSchema,
+      profileId: z.string().min(1).max(100),
+      role: z.enum(["learner", "admin", "superadmin"]),
+    }),
+    response: z.object({ ok: z.boolean(), role: z.string() }),
+    async handler(ctx, args) {
+      const actor = await requireSuperAdmin(ctx, args.authToken);
+      if (args.profileId === "admin")
+        throw new Error("The preconfigured admin account keeps its rights.");
+      if (
+        actor.kind === "profile" &&
+        actor.profile.id === args.profileId &&
+        args.role !== "superadmin"
+      )
+        throw new Error(
+          "You cannot demote yourself: ask the preconfigured admin account.",
+        );
+      const db = ctx.db<typeof schema>();
+      const [target] = await db
+        .select({ id: schema.profiles.id })
+        .from(schema.profiles)
+        .where(eq(schema.profiles.id, args.profileId))
+        .limit(1);
+      if (!target) throw new Error("Account not found.");
+      await db
+        .update(schema.profiles)
+        .set({
+          isAdmin: args.role === "learner" ? 0 : 1,
+          isSuperAdmin: args.role === "superadmin" ? 1 : 0,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.profiles.id, args.profileId));
+      return { ok: true, role: args.role };
+    },
+  }),
+
   adminIssueResetCode: defineAction({
     description:
-      "Admin only: issues a one-time password-reset code for a learner (8 unambiguous characters, shown once, 48-hour expiry; issuing a new code cancels the previous one). When an email provider is configured the code is also emailed automatically to the learner; the response says whether that send succeeded and always returns the learner's email plus a ready-to-copy message as the manual fallback.",
+      "Admin only, manual fallback: issues a one-time password-reset code for a learner (48-hour expiry; issuing a new code cancels the previous one). Normally the code is emailed automatically on the learner's own request and this action is not needed. When an email provider is configured the code is emailed here too and is NOT returned in clear (code is empty, emailSent=true); only when sending is impossible or refused is the code returned once, with the learner's email for the ready-to-copy manual message. The outcome is traced on the request row.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
@@ -6070,7 +6224,7 @@ export const Actions = {
         .where(eq(schema.profiles.id, args.profileId))
         .limit(1);
       if (!profile) throw new Error("Account not found.");
-      const code = await issueResetCodeForProfile(ctx, profile);
+      const { code, requestId } = await issueResetCodeForProfile(ctx, profile);
       const profileEmail = await decryptField(ctx, profile.email);
       const mail = resetCodeEmail(profile.username, code);
       const result = profileEmail
@@ -6080,10 +6234,17 @@ export const Actions = {
             text: mail.text,
           })
         : { sent: false, provider: "none" as const, error: "no_email" };
+      await traceResetEmail(
+        ctx,
+        requestId,
+        result.sent ? "sent" : "failed",
+        result.sent ? "" : result.error,
+      );
       const admin = await loadAdminAccount(ctx);
       const settings = await loadEmailSettings(ctx);
       return {
-        code,
+        // Never in clear when the automatic email went out.
+        code: result.sent ? "" : code,
         username: profile.username,
         profileEmail,
         fromEmail: emailConfigured(settings)

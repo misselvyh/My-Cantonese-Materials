@@ -194,6 +194,11 @@ export const profiles = sqliteTable("profiles", {
   emailKey: text("email_key").notNull().default(""),
   avatar: integer("avatar").notNull().default(-1),
   isAdmin: integer("is_admin").notNull().default(0),
+  // Roles (Lam, 2027-01-01): learner (0/0), admin (is_admin=1),
+  // super-admin (is_admin=1 and is_super_admin=1). Only a
+  // super-admin designates roles or deletes accounts; the
+  // preconfigured "admin" account is permanently super-admin.
+  isSuperAdmin: integer("is_super_admin").notNull().default(0),
   sessionTokenHash: text("session_token_hash").notNull().default(""),
   sessionExpiresAt: integer("session_expires_at", { mode: "timestamp_ms" }),
   failedAttempts: integer("failed_attempts").notNull().default(0),
@@ -231,9 +236,16 @@ export const adminAccount = sqliteTable("admin_account", {
   lastLoginAt: integer("last_login_at", { mode: "timestamp_ms" }),
 });
 
-// Administrator-assisted password recovery: a learner request, then
-// a one-time code issued from Admin → Users (only its SHA-256 hash
-// is stored, 48 h expiry, 5 wrong attempts burn it, single use).
+// Password recovery (Lam, 2027-01-01): the one-time code is
+// emailed automatically as soon as the learner asks, when an
+// email provider is configured — status "emailed", no manual
+// admin action, code never shown in Admin. The manual admin
+// issuance (status "issued") is only the fallback when no
+// provider is configured or the send fails; email_status /
+// email_error / email_sent_at trace every automatic attempt so
+// the failure is visible in Admin → Users. Only the code's
+// SHA-256 hash is stored, 48 h expiry, 5 wrong attempts burn it,
+// single use.
 export const passwordResetRequests = sqliteTable("password_reset_requests", {
   id: text("id").primaryKey(),
   profileId: text("profile_id").notNull(),
@@ -247,6 +259,9 @@ export const passwordResetRequests = sqliteTable("password_reset_requests", {
     .$defaultFn(() => new Date()),
   issuedAt: integer("issued_at", { mode: "timestamp_ms" }),
   resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+  emailStatus: text("email_status").notNull().default(""),
+  emailError: text("email_error").notNull().default(""),
+  emailSentAt: integer("email_sent_at", { mode: "timestamp_ms" }),
 });
 
 // Anti-bot arithmetic challenges (registration and contact
