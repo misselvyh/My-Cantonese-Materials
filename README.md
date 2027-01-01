@@ -58,6 +58,22 @@ aussi le schéma au démarrage (tables/colonnes manquantes créées sans
 perte de données). Alternative manuelle : `npm install && npm run
 setup` (Node ≥ 20), puis `npm run deploy`.
 
+**Un déploiement ne doit jamais effacer de données** (paroles
+restaurées, comptes, progressions). Trois garde-fous : les
+migrations et la réparation de schéma ne contiennent que des
+`CREATE TABLE IF NOT EXISTS` / `ADD COLUMN` (aucun `DROP`/`DELETE`,
+vérifié par test) ; le workflow refuse de créer une nouvelle base
+si la base existante n'est pas identifiable sans ambiguïté ; il
+compte les lignes (paroles avec texte, comptes, progressions,
+leçons catalogue) avant les migrations et **échoue** si un
+compteur a baissé après le déploiement
+(`cloudflare/scripts/d1-counts.mjs`). Si les paroles semblent
+disparaître après un push : vérifier d'abord dans Admin → Paroles
+et recharger la page — les données D1 survivent au déploiement ;
+au besoin, restaurer la section paroles depuis le fichier de
+sauvegarde (Admin → Sauvegarde, mode **Fusionner**), puis redéployer
+pour constater qu'elles restent.
+
 ## Développement local
 
 ```bash
