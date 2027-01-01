@@ -1941,3 +1941,21 @@ documentée dans le README. Aucun secret/e-mail/chemin local dans le zip
   présents en cache, adaptateur WebGPU, et trace réelle des 5
   lignes (critère : ≥4/5 en [NMT] ou translation memory, sorties
   fluides). Livrable : zip DELTA uniquement.
+
+## 2027-01-01 — Simplified → Hong Kong traditional display conversion
+
+- Source: the already-installed `cc-cedict` 1.2.1 dictionary data
+  (CC-CEDICT, https://www.mdbg.net/chinese/dictionary?page=cc-cedict),
+  processed at build time only; no new external fetch.
+- Derivation (`client/src/app-features.ts`): majority traditional
+  counterpart per simplified character (total ≥ 3, top share ≥ 60%),
+  excluded when the identity/traditional use is common, plus manual
+  phrase overrides for proper names and ambiguous characters
+  (e.g. 皇后/天后 unchanged, 后宫 → 後宮). Final map: 1,815 pairs.
+- Applied at display boundaries only (playlist title/artist, current
+  track, Media Session, admin lyrics list, search normalization);
+  stored data and video ids are unchanged. Verified on the baked
+  playlist: 100 of 2,174 tracks change, reviewed manually.
+- Same lot: Google Drive shared audio links are normalized to the
+  direct-download form `https://drive.google.com/uc?export=download&id=<id>`
+  at save/playback; no Drive API or credential is involved.
