@@ -69,6 +69,10 @@
         var th = window.localStorage.getItem("cantonese-theme");
         document.documentElement.dataset.theme =
           th === "dark" || th === "masculine" || th === "masculine-light" ? th : "light";
+        /* Memorised text size (A− / A+), applied before first paint. */
+        var fs = parseFloat(window.localStorage.getItem("cantonese-font-scale"));
+        if (fs >= 0.9 && fs <= 1.25)
+          document.documentElement.style.setProperty("--font-scale", String(fs));
       } catch (e) {}
     </script>
     <script src="./src/main.tsx" type="module"></script>
