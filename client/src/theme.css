@@ -3411,3 +3411,13 @@ html[data-theme="masculine-light"] .lyrics-toggles .lyrics-toggle-btn{border-rad
   .lesson-filter-chips{margin:7px 0 4px}
   #admin-lyrics-search{min-height:42px;border-radius:12px}
 }
+
+/* ---------- Logo (粵 over an open book) ----------
+   Pastel mark for the feminine themes; sober steel-blue mark for
+   the masculine themes (no pink). The seal box keeps its size and
+   shadow; the SVG paints its own rounded background. */
+:root{--logo-1:#f278a8;--logo-2:#e7548c;--logo-3:#c73a73;--logo-accent:#d6457f;--logo-page:#fff7fa}
+html[data-theme="masculine"],html[data-theme="masculine-light"]{
+  --logo-1:#4a7d9c;--logo-2:#35698a;--logo-3:#1d4257;--logo-accent:#35698a;--logo-page:#f4f8fb}
+.brand .seal.logo-seal,.loadingwrap .seal.logo-seal{background:none;padding:0;overflow:hidden}
+.seal.logo-seal svg{width:100%;height:100%;display:block}

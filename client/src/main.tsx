@@ -15,6 +15,24 @@ fontLink.href =
   "https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Noto+Sans+TC:wght@500;700;900&family=Noto+Serif+TC:wght@700;900&family=Outfit:wght@400;500;600;700;800&family=Quicksand:wght@500;600;700&display=swap";
 document.head.appendChild(fontLink);
 
+// Install / home-screen icons live at the site root on the public
+// deployment (cloudflare/public). Inside the Muse shell (an iframe)
+// those routes do not exist, so only add them when top-level.
+try {
+  if (window.top === window.self) {
+    const apple = document.createElement("link");
+    apple.rel = "apple-touch-icon";
+    apple.href = "/apple-touch-icon.png";
+    document.head.appendChild(apple);
+    const manifest = document.createElement("link");
+    manifest.rel = "manifest";
+    manifest.href = "/manifest.webmanifest";
+    document.head.appendChild(manifest);
+  }
+} catch {
+  // Cross-origin parent: the shell owns the chrome, nothing to add.
+}
+
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) {
   throw new Error("missing generated space root element");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api } from "./api";
@@ -168,6 +168,62 @@ function ScrollNav() {
         </button>
       ) : null}
     </div>
+  );
+}
+
+
+/* My Cantonese Materials logo: the character 粵 over an open book,
+   sparkles, on a rounded seal. Colours come from CSS variables
+   (--logo-*) so the soft pastel mark follows the feminine themes
+   and the sober steel-blue mark follows the masculine themes,
+   with no pink reflection. Standalone files: assets/logo.svg and
+   assets/logo-sober.svg. */
+function Logo() {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const grad = `logo-grad-${uid}`;
+  const clip = `logo-clip-${uid}`;
+  return (
+    <svg viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={grad} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" style={{ stopColor: "var(--logo-1)" }} />
+          <stop offset=".55" style={{ stopColor: "var(--logo-2)" }} />
+          <stop offset="1" style={{ stopColor: "var(--logo-3)" }} />
+        </linearGradient>
+        <clipPath id={clip}>
+          <rect x="16" y="16" width="480" height="480" rx="112" />
+        </clipPath>
+      </defs>
+      <rect x="16" y="16" width="480" height="480" rx="112" fill={`url(#${grad})`} />
+      <g clipPath={`url(#${clip})`}>
+        <circle cx="460" cy="20" r="160" fill="#ffffff" opacity=".14" />
+        <path d="M408 82l6.5 19.5L434 108l-19.5 6.5L408 134l-6.5-19.5L382 108l19.5-6.5z" fill="#ffffff" opacity=".9" />
+        <path d="M96 134l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#ffffff" opacity=".65" />
+      </g>
+      <text
+        x="256"
+        y="238"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontFamily="'Noto Serif TC','Noto Serif CJK TC','Noto Sans TC',serif"
+        fontSize="244"
+        fontWeight="900"
+        fill="#ffffff"
+      >
+        粵
+      </text>
+      <path d="M256 398C212 372 156 364 104 378v56c52-14 108-6 152 20z" style={{ fill: "var(--logo-page)" }} />
+      <path d="M256 398c44-26 100-34 152-20v56c-52-14-108-6-152 20z" style={{ fill: "var(--logo-page)" }} />
+      <path
+        d="M140 402c38-8 72-6 98 4M140 420c38-8 72-6 98 4M372 402c-38-8-72-6-98 4M372 420c-38-8-72-6-98 4"
+        fill="none"
+        style={{ stroke: "var(--logo-accent)" }}
+        strokeWidth="6"
+        strokeLinecap="round"
+      />
+      <path d="M256 398v56" style={{ stroke: "var(--logo-accent)" }} strokeWidth="7" strokeLinecap="round" />
+      <circle cx="256" cy="394" r="12" fill="#ffcd6e" />
+    </svg>
   );
 }
 
@@ -455,9 +511,17 @@ export function App() {
       api.adminAudioCacheStatus({
           authToken: tok(),
       }),
-      adminExportBackup: () =>
+      adminExportBackup: (sections: Record<string, boolean>) =>
       api.adminExportBackup({
           authToken: tok(),
+          sections: {
+            lessons: !!sections.lessons,
+            vocabulary: !!sections.vocabulary,
+            playlist: !!sections.playlist,
+            lyrics: !!sections.lyrics,
+            extra: !!sections.extra,
+            users: !!sections.users,
+          },
       }),
       adminImportBackup: (mode: "merge" | "replace", sections: Record<string, boolean>, backup: Record<string, unknown>) =>
       api.adminImportBackup({
@@ -618,8 +682,8 @@ export function App() {
       <div className="min-h-screen">
         <SafeAreaTopScrim backgroundColor="var(--bg)" />
         <div className="loadingwrap" role="status" aria-label="Loading your Cantonese lessons">
-          <span className="seal" aria-hidden="true">
-            粵
+          <span className="seal logo-seal" aria-hidden="true">
+            <Logo />
           </span>
           <p>
             Loading your lessons…
@@ -636,8 +700,8 @@ export function App() {
       <div className="min-h-screen">
         <SafeAreaTopScrim backgroundColor="var(--bg)" />
         <div className="loadingwrap" role="alert">
-          <span className="seal" aria-hidden="true">
-            粵
+          <span className="seal logo-seal" aria-hidden="true">
+            <Logo />
           </span>
           <p>
             The app could not start. / L'app n'a pas pu démarrer.
@@ -674,8 +738,8 @@ export function App() {
                 ?.click();
             }}
           >
-            <span className="seal" aria-hidden="true">
-              粵
+            <span className="seal logo-seal" aria-hidden="true">
+              <Logo />
             </span>
             <span className="txt">Cantonese</span>
           </button>

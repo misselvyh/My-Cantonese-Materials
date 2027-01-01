@@ -143,7 +143,7 @@ export interface AppServices {
   synthesizeSpeech: (text: string, gender: "f" | "m" | "", variant: number, jyutping?: string, ipa?: string) => Promise<any>;
   synthesizeSpeechBatch: (items: { text: string; gender: "f" | "m" | ""; variant: number; jyutping?: string; ipa?: string }[]) => Promise<any>;
   adminAudioCacheStatus: () => Promise<any>;
-  adminExportBackup: () => Promise<any>;
+  adminExportBackup: (sections: Record<string, boolean>) => Promise<any>;
   adminImportBackup: (mode: "merge" | "replace", sections: Record<string, boolean>, backup: Record<string, unknown>) => Promise<any>;
   getVoiceStatus: () => Promise<VoiceStatus>;
 }
@@ -2067,7 +2067,9 @@ Object.assign(I18N.en, {
   noListsYet: "Mark words with the bookmark, or create a list from the filters above (level, book, volume, category, search…). Your lists are saved in your space.",
   adminSub: "Vocabulary, users, content, lyrics, packages, backup, settings.",
   backupSub: "Export / restore one JSON file.",
-  backupPrivacy: "The backup file contains the user accounts (personal information and password hashes): keep it private.",
+  backupPrivacy: "Warning: if the user accounts section is chosen, the file contains personal information and password hashes — keep it private. API keys are never exported.",
+  backupExportSections: "Sections to back up",
+  backupNoSection: "Choose at least one section to back up.",
   backupExported: "Backup exported: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
   backupFileSummary: "File from {date}: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
   backupRestored: "Backup restored: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
@@ -2085,7 +2087,9 @@ Object.assign(I18N.fr, {
   noListsYet: "Marque des mots avec le signet, ou cr\u00e9e une liste \u00e0 partir des filtres ci-dessus (niveau, livre, volume, cat\u00e9gorie, recherche\u2026). Tes listes sont sauvegard\u00e9es dans ton espace.",
   adminSub: "Vocabulaire, utilisateurs, contenu, paroles, packages, sauvegarde, réglages.",
   backupSub: "Exporter / restaurer un fichier JSON.",
-  backupPrivacy: "Le fichier de sauvegarde contient les comptes utilisateurs (informations personnelles et empreintes de mots de passe) : garde-le priv\u00e9.",
+  backupPrivacy: "Attention : si la section comptes utilisateurs est choisie, le fichier contient des informations personnelles et des empreintes de mots de passe — garde-le privé. Les clés API ne sont jamais exportées.",
+  backupExportSections: "Sections à sauvegarder",
+  backupNoSection: "Choisis au moins une section à sauvegarder.",
   backupExported: "Sauvegarde export\u00e9e : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
   backupFileSummary: "Fichier du {date} : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
   backupRestored: "Sauvegarde restaur\u00e9e : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
@@ -2103,7 +2107,9 @@ Object.assign(I18N.zh, {
   noListsYet: "\u7528\u66f8\u7c64\u6a19\u8a18\u55d4\u8a5e\uff0c\u6216\u8005\u7528\u4e0a\u9762\u5605\u7be9\u9078\u5668\uff08\u7b49\u7d1a\u3001\u66f8\u3001\u518a\u3001\u985e\u5225\u3001\u641c\u5c0b\u2026\uff09\u5efa\u7acb\u6e05\u55ae\u3002\u4f60\u5605\u6e05\u55ae\u6703\u4fdd\u5b58\u55ba\u4f60\u5605\u7a7a\u9593\u3002",
   adminSub: "詞彙、用戶、內容、歌詞、packages、備份、設定。",
   backupSub: "匯出／還原一個 JSON 檔案。",
-  backupPrivacy: "\u53ea\u6709\u5167\u5bb9\uff1a\u5b78\u7fd2\u9032\u5ea6\u6c92\u6709\u5305\u542b\u55ba\u5099\u4efd\u6a94\u6848\u5165\u9762\u3002",
+  backupPrivacy: "注意：如果揀咗用戶帳戶部分，檔案會包含個人資料同密碼雜湊——請妥善保管。API 金鑰永遠唔會匯出。",
+  backupExportSections: "要備份嘅部分",
+  backupNoSection: "請至少揀一個部分嚟備份。",
   backupExported: "\u5099\u4efd\u5df2\u532f\u51fa\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
   backupFileSummary: "{date} \u5605\u6a94\u6848\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
   backupRestored: "\u5099\u4efd\u5df2\u9084\u539f\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
@@ -12518,6 +12524,8 @@ var adminState={tab:"vocab",bookForm:null,lessonForm:null,bookFilter:"all",messa
   backupConfirm:false,
   backupSections:{lessons:true,vocabulary:true,playlist:true,lyrics:true,
     extra:true,users:true},
+  backupExportSections:{lessons:true,vocabulary:true,playlist:true,
+    lyrics:true,extra:true,users:true},
   issuedCode:null,unreadMessages:0,
   pkgDraft:null,pkgTestText:"冷風憂憂郁郁心裏吹",pkgTestLang:"",
   pkgTestResult:"",cultureForm:null};
@@ -13415,17 +13423,27 @@ function backupCountsOf(backup){
       ?backup.users.profiles.length:0,
   };
 }
-function buildBackupFile(serverBackup){
+function buildBackupFile(serverBackup,chosen){
+  chosen=chosen||{lessons:true,vocabulary:true,playlist:true,lyrics:true,
+    extra:true,users:true};
   var backup=JSON.parse(JSON.stringify(serverBackup||{}));
   backup.format="my-cantonese-materials-backup";
   backup.version=1;
   backup.exportedAt=new Date().toISOString();
   backup.content=backup.content||{};
-  backup.content.books=BOOKS.map(function(title,slot){
+  backup.sections=Object.keys(chosen).filter(function(k){return chosen[k];});
+  if(!chosen.lessons){ backup.content.books=[]; backup.content.volumes=[];
+    backup.content.lessons=[]; }
+  if(!chosen.vocabulary) backup.content.vocabulary=[];
+  if(!chosen.lyrics) backup.content.lyrics=[];
+  if(!chosen.extra) backup.extra={settings:{},culturalNotes:[]};
+  if(!chosen.users) backup.users={profiles:[],admin:null,
+    contactMessages:[],duels:[],friendships:[]};
+  if(chosen.lessons) backup.content.books=BOOKS.map(function(title,slot){
     return {slot:slot,title:title||bookTitle(slot),meta:BOOK_META[slot]||"",
       deleted:!!deletedBooks[slot]};
   }).filter(function(b){ return b.title; });
-  if(!Array.isArray(backup.content.volumes)||!backup.content.volumes.length){
+  if(chosen.lessons&&(!Array.isArray(backup.content.volumes)||!backup.content.volumes.length)){
     var seen={},volumes=[];
     DATA.lessons.forEach(function(meta){
       var key=meta.book+"-"+meta.vol;
@@ -13436,7 +13454,7 @@ function buildBackupFile(serverBackup){
     });
     backup.content.volumes=volumes;
   }
-  backup.content.lessons=LESSONS.map(function(L,i){
+  if(chosen.lessons) backup.content.lessons=LESSONS.map(function(L,i){
     if(!L.t&&!catalogLessonSlots[i]) return null;
     var body=JSON.parse(JSON.stringify(L.b||[]));
     body.forEach(function(b){
@@ -13451,7 +13469,7 @@ function buildBackupFile(serverBackup){
       deleted:!!deletedLessons[i],overlay:!!catalogLessonSlots[i],
       builtin:i<41};
   }).filter(Boolean);
-  backup.content.vocabulary=ALL_VOCAB.map(function(e){
+  if(chosen.vocabulary) backup.content.vocabulary=ALL_VOCAB.map(function(e){
     return {origChars:e.origChars,origJyut:e.origJyut,chars:e.chars,
       jyut:e.jyut,meanings:e.trads.slice(),cats:e.cats.slice(),
       cefr:e.cefr||"",lessons:e.lessons.slice(),occ:e.occ,
@@ -13460,7 +13478,8 @@ function buildBackupFile(serverBackup){
   var serverTracks=backup.content.playlist
     &&Array.isArray(backup.content.playlist.tracks)
     ?backup.content.playlist.tracks:[];
-  var tracks=serverTracks.length?serverTracks:preloadedPlaylistTracks();
+  var tracks=!chosen.playlist?[]
+    :(serverTracks.length?serverTracks:preloadedPlaylistTracks());
   backup.content.playlist={id:MUSIC_PLAYLIST_ID,url:MUSIC_PLAYLIST_URL,
     tracks:tracks.map(function(tr){
       return {videoId:tr.videoId,title:tr.title,artist:tr.artist||"",
@@ -13478,6 +13497,15 @@ function backupHTML(){
     +'<p class="sub">'+esc(t("backupSub"))+"</p>"
     +'<p class="admin-warning" role="note">'+icon("zap")
     +esc(t("backupPrivacy"))+"</p>"
+    +'<fieldset class="backup-fieldset"><legend>'
+    +esc(t("backupExportSections"))+"</legend>"
+    +sections.map(function(pair){
+      return '<label class="checkline"><input type="checkbox"'
+        +' data-backup-export-section="'+pair[0]+'"'
+        +(adminState.backupExportSections[pair[0]]?" checked":"")+"> "
+        +esc(t(pair[1]))+"</label>";
+    }).join("")+"</fieldset>"
+    +'<p class="form-error" id="backup-export-error" role="alert" hidden></p>'
     +'<div class="form-actions"><button type="button" class="btn primary"'
     +' id="backup-export">'+icon("layers")+esc(t("backupExport"))+"</button></div>"
     +'<h3 class="admin-sec">'+esc(t("backupRestoreTitle"))+"</h3>"
@@ -13515,19 +13543,35 @@ function backupHTML(){
 function bindBackup(){
   var exportBtn=$("backup-export");
   if(!exportBtn) return;
+  document.querySelectorAll("[data-backup-export-section]")
+    .forEach(function(box){
+      box.addEventListener("change",function(){
+        adminState.backupExportSections[box.dataset.backupExportSection]
+          =box.checked;
+      });
+    });
   exportBtn.addEventListener("click",function(){
+    var chosen=adminState.backupExportSections;
+    var names=Object.keys(chosen).filter(function(k){return chosen[k];});
+    var errEl=$("backup-export-error");
+    if(!names.length){
+      if(errEl){ errEl.textContent=t("backupNoSection"); errEl.hidden=false; }
+      return;
+    }
+    if(errEl) errEl.hidden=true;
     exportBtn.disabled=true;
     exportBtn.textContent=t("backupExporting");
-    services.adminExportBackup().then(function(res){
-      var backup=buildBackupFile(res.backup);
+    services.adminExportBackup(chosen).then(function(res){
+      var backup=buildBackupFile(res.backup,chosen);
       var counts=backupCountsOf(backup);
       var stamp=new Date().toISOString().slice(0,16).replace(/[:T]/g,"-");
+      var label=names.length===6?"full":names.join("+");
       var blob=new Blob([JSON.stringify(backup,null,2)],
         {type:"application/json"});
       var url=URL.createObjectURL(blob);
       var link=document.createElement("a");
       link.href=url;
-      link.download="my-cantonese-materials-backup-"+stamp+".json";
+      link.download="my-cantonese-materials-backup-"+stamp+"-"+label+".json";
       document.body.appendChild(link);
       link.click();
       link.remove();

@@ -265,7 +265,7 @@ describe("user accounts restored", () => {
     expect(duelMigration).toContain("CREATE TABLE IF NOT EXISTS duels");
     // Backup carries the duels with the user accounts again, and
     // deleting an account deletes its duels.
-    expect(actions).toContain("duels: duelRows.map");
+    expect(actions).toContain("duels: !sections.users ? [] : duelRows.map");
     expect(actions).toContain("delete(schema.duels)");
   });
 
@@ -408,7 +408,7 @@ describe("user accounts restored", () => {
     const friendMigration =
       migrations[migrationNames.findIndex((n) => n.startsWith("0030"))] ?? "";
     expect(friendMigration).toContain("CREATE TABLE IF NOT EXISTS friendships");
-    expect(actions).toContain("friendships: friendshipRows.map");
+    expect(actions).toContain("friendships: !sections.users ? [] : friendshipRows.map");
     expect(actions).toContain("delete(schema.friendships)");
   });
 
