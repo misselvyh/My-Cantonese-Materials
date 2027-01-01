@@ -4600,15 +4600,28 @@ export const Actions = {
 
   adminExportBackup: defineAction({
     description:
-      "Admin only: exports a backup of the app — catalogue books/volumes/lessons overlay, vocabulary edits, cached playlist tracks, song lyrics with their annotations, module settings, contact messages and duels. The user accounts section (learner profiles with personal information, password hashes, roles and saved progress, plus the admin account) is included for a super-admin only: a plain admin's export carries no account credentials or personal information, since only a super-admin may delete or re-role accounts. Keep the file private. The client merges in the built-in lessons, vocabulary and playlist snapshot before downloading the JSON file.",
-    request: z.object({ authToken: authTokenSchema }),
+      "Admin only: exports a selective backup of the app — only the sections chosen in `sections` (lessons, vocabulary, playlist, lyrics, extra settings/cultural notes, users) are included, the rest are omitted entirely. The user accounts section (learner profiles with personal information, password hashes, roles and saved progress, plus the admin account, contact messages, duels and friendships) is included for a super-admin only: a plain admin's export carries no account credentials or personal information. No API keys are ever exported. Keep the file private. The client merges in the built-in lessons, vocabulary and playlist snapshot for the chosen sections before downloading the JSON file.",
+    request: z.object({
+      authToken: authTokenSchema,
+      sections: backupSectionsSchema.default({
+        lessons: true,
+        vocabulary: true,
+        playlist: true,
+        lyrics: true,
+        extra: true,
+        users: true,
+      }),
+    }),
     response: z.object({
       backup: z.record(z.string(), z.unknown()),
       counts: backupCountsSchema,
     }),
     async handler(ctx, args) {
       const actor = await requireAdmin(ctx, args.authToken);
-      const includeUsers = actorIsSuperAdmin(actor);
+      const sections = args.sections;
+      if (!Object.values(sections).some(Boolean))
+        throw new Error("Choose at least one section to back up.");
+      const includeUsers = sections.users && actorIsSuperAdmin(actor);
       const db = ctx.db<typeof schema>();
       const [
         books,
@@ -4651,7 +4664,9 @@ export const Actions = {
           .orderBy(desc(schema.friendships.createdAt)),
       ]);
       const stateByKey = new Map(stateRows.map((r) => [r.viewerKey, r]));
-      const exportedUsers = await Promise.all(
+      const exportedUsers = !includeUsers
+        ? []
+        : await Promise.all(
         profileRows.map(async (profile) => {
           const pub = await publicProfile(ctx, profile);
           const row = stateByKey.get(`profile:${profile.id}`);
@@ -4671,7 +4686,7 @@ export const Actions = {
             state: row ? parseStateRow(row) : null,
           };
         }),
-      );
+          );
       let playlistTracks: PlaylistTrack[] = [];
       if (playlistRow[0]) {
         try {
@@ -4688,21 +4703,24 @@ export const Actions = {
         version: 1,
         exportedAt: new Date().toISOString(),
         app: "My Cantonese Materials",
-        note: "Lessons, vocabulary, playlist, lyrics, module settings and user accounts (personal information included: keep this file private).",
+        note: "Selective backup: only the sections listed in `sections` are included. The users section contains personal information and password hashes — keep this file private. No API keys are ever exported.",
+        sections: Object.entries(sections)
+          .filter(([, chosen]) => chosen)
+          .map(([name]) => name),
         content: {
-          books: books.map((b) => ({
+          books: !sections.lessons ? [] : books.map((b) => ({
             slot: b.slot,
             title: b.title,
             meta: b.meta,
             deleted: b.deleted === 1,
           })),
-          volumes: volumes.map((v) => ({
+          volumes: !sections.lessons ? [] : volumes.map((v) => ({
             bookSlot: v.bookSlot,
             vol: v.vol,
             label: v.label,
             deleted: v.deleted === 1,
           })),
-          lessons: lessons.map((l) => ({
+          lessons: !sections.lessons ? [] : lessons.map((l) => ({
             slot: l.slot,
             bookSlot: l.bookSlot,
             vol: l.vol,
@@ -4713,7 +4731,7 @@ export const Actions = {
             deleted: l.deleted === 1,
             overlay: true,
           })),
-          vocabulary: vocabOverrides.map((v) => ({
+          vocabulary: !sections.vocabulary ? [] : vocabOverrides.map((v) => ({
             origChars: v.origChars,
             origJyut: v.origJyut,
             chars: v.chars,
@@ -4726,7 +4744,7 @@ export const Actions = {
           })),
           playlist: {
             id: PLAYLIST_ID,
-            tracks: playlistTracks.map((tr) => ({
+            tracks: !sections.playlist ? [] : playlistTracks.map((tr) => ({
               videoId: tr.videoId,
               title: tr.title,
               artist: tr.artist,
@@ -4734,7 +4752,7 @@ export const Actions = {
               year: tr.year,
             })),
           },
-          lyrics: lyrics
+          lyrics: !sections.lyrics ? [] : lyrics
             .filter((row) => row.lyricsText.trim())
             .map((row) => ({
             videoId: row.videoId,
@@ -4746,12 +4764,14 @@ export const Actions = {
               updatedAt: row.updatedAt.toISOString(),
             })),
         },
-        extra: {
-          settings: {
-            moduleSettings: await loadModuleSettings(ctx),
-          },
-          culturalNotes: await loadCulturalNotes(ctx),
-        },
+        extra: sections.extra
+          ? {
+              settings: {
+                moduleSettings: await loadModuleSettings(ctx),
+              },
+              culturalNotes: await loadCulturalNotes(ctx),
+            }
+          : { settings: {}, culturalNotes: [] },
         users: {
           profiles: includeUsers ? exportedUsers : [],
           admin: includeUsers && adminRow
@@ -4761,7 +4781,7 @@ export const Actions = {
                 email: await decryptField(ctx, adminRow.email),
               }
             : null,
-          contactMessages: await Promise.all(
+          contactMessages: !sections.users ? [] : await Promise.all(
             contactRows.map(async (row) => ({
               id: row.id,
               profileId: row.profileId,
@@ -4774,7 +4794,7 @@ export const Actions = {
               readAt: row.readAt ? row.readAt.toISOString() : null,
             })),
           ),
-          duels: duelRows.map((row) => ({
+          duels: !sections.users ? [] : duelRows.map((row) => ({
             id: row.id,
             challengerId: row.challengerId,
             opponentId: row.opponentId,
@@ -4787,7 +4807,7 @@ export const Actions = {
             createdAt: row.createdAt.toISOString(),
             updatedAt: row.updatedAt.toISOString(),
           })),
-          friendships: friendshipRows.map((row) => ({
+          friendships: !sections.users ? [] : friendshipRows.map((row) => ({
             id: row.id,
             requesterId: row.requesterId,
             addresseeId: row.addresseeId,
@@ -4803,12 +4823,14 @@ export const Actions = {
       return {
         backup,
         counts: {
-          books: books.length,
-          volumes: volumes.length,
-          lessons: lessons.length,
-          vocabulary: vocabOverrides.length,
-          playlistTracks: playlistTracks.length,
-          lyrics: lyrics.filter((row) => row.lyricsText.trim()).length,
+          books: sections.lessons ? books.length : 0,
+          volumes: sections.lessons ? volumes.length : 0,
+          lessons: sections.lessons ? lessons.length : 0,
+          vocabulary: sections.vocabulary ? vocabOverrides.length : 0,
+          playlistTracks: sections.playlist ? playlistTracks.length : 0,
+          lyrics: sections.lyrics
+            ? lyrics.filter((row) => row.lyricsText.trim()).length
+            : 0,
           users: includeUsers ? exportedUsers.length : 0,
         },
       };
