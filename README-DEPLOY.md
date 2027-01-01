@@ -32,11 +32,52 @@ idempotentes, nouveau déploiement). Pour les déploiements suivants :
 
 Onglet **Profile** → username `admin`, mot de passe par défaut
 `admin`, **plus le code de première configuration** qui t'a été émis
-dans Muse (requis tant que le mot de passe par défaut est actif).
-Le changement de mot de passe est forcé à la première connexion ;
-ensuite l'interface Admin s'ouvre. Le même code + mot de passe
-`admin` sert aussi de récupération si le mot de passe admin est
-oublié (retour au défaut + changement forcé).
+dans Muse (requis tant que le mot de passe par défaut est actif ;
+seul son hash est dans le code source, le code lui-même n'est écrit
+nulle part dans ce dépôt — si tu l'as perdu, redemande-le dans
+Muse). Le compte `admin` est créé automatiquement au premier
+chargement de l'app, y compris sur une base D1 neuve : rien à
+préparer à la main. Le changement de mot de passe est forcé à la
+première connexion ; ensuite l'interface Admin s'ouvre. Le même
+code + mot de passe `admin` sert aussi de récupération si le mot de
+passe admin est oublié (retour au défaut + changement forcé).
+
+### Base D1 existante : réparation automatique
+
+Si la base D1 a été créée par une version antérieure (avant les
+comptes utilisateurs), la connexion admin échouait sur la table
+`admin_account` absente : Wrangler ne rejoue jamais une migration
+déjà enregistrée, même modifiée. C'est corrigé à deux niveaux,
+sans aucune action manuelle et sans perte de données :
+
+1. la migration `cloudflare/migrations/0002_repair_accounts_schema.sql`
+   (schéma complet en `CREATE TABLE IF NOT EXISTS`), appliquée par
+   le workflow GitHub Actions au prochain push, après
+   `0001_init.sql` ;
+2. une vérification au démarrage du Worker
+   (`cloudflare/worker/schema.ts`) qui crée les tables manquantes
+   et ajoute les colonnes manquantes sur la base existante, avant
+   la première requête.
+
+### Configuration D1 exacte (rien à configurer à la main)
+
+- Binding dans `wrangler.toml` : `[[d1_databases]]` avec
+  `binding = "DB"`, `database_name = "my-cantonese-materials"`,
+  `migrations_dir = "cloudflare/migrations"`. Le
+  `database_id = "REPLACE_WITH_D1_DATABASE_ID"` du dépôt est
+  normal : le workflow le remplace dans le runner par l'ID réel de
+  la base créée ou réutilisée (par nom) — aucun ID à committer.
+- Migrations appliquées par le workflow, dans l'ordre :
+  `0001_init.sql` puis `0002_repair_accounts_schema.sql`
+  (`wrangler d1 migrations apply DB --remote`).
+- Vérification dans le dashboard Cloudflare : **Workers & Pages →
+  `my-cantonese-materials` → Settings → Bindings** doit montrer un
+  binding D1 nommé `DB` pointant sur la base
+  `my-cantonese-materials` ; **Storage & Databases → D1 →
+  `my-cantonese-materials` → Tables** doit lister notamment
+  `admin_account`, `profiles`, `learner_state`, `duels`,
+  `contact_messages`. Si `admin_account` n'y est pas encore, le
+  prochain déploiement (push ou Run workflow) la crée.
 
 ### Migrer tes données depuis Muse
 
