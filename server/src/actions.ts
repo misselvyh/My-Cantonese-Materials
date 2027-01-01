@@ -182,8 +182,9 @@ async function sha256Hex(text: string): Promise<string> {
    progressive lockout (5th failure → 5 min, doubling to 60 min);
    generic sign-in errors with a dummy verification for unknown
    usernames; constant-time comparisons; anti-bot arithmetic
-   challenge (server-issued, single use, 10 min) for registration,
-   sign-in and reset requests; personal information encrypted at
+   challenge (server-issued, single use, 10 min) at registration
+   only (and on contact messages) — never at sign-in (Lam,
+   2027-01-01); personal information encrypted at
    rest (AES-256-GCM, key in app_settings, never sent to clients —
    it protects against a partial leak of the profiles table, not a
    full database compromise, as there is no external key vault in
@@ -4542,7 +4543,7 @@ export const Actions = {
 
   getAuthChallenge: defineAction({
     description:
-      "Issues a single-use anti-bot arithmetic question (10-minute expiry) required by registration, sign-in and password-reset requests.",
+      "Issues a single-use anti-bot arithmetic question (10-minute expiry) required by registration and contact messages — sign-in has no anti-bot check.",
     request: z.object({}),
     response: z.object({
       challengeId: z.string(),
@@ -4573,7 +4574,10 @@ export const Actions = {
       user: publicUserSchema,
     }),
     async handler(ctx, args) {
-      await verifyAuthChallenge(ctx, args.challengeId, args.challengeAnswer);
+      // Cheap format validation first: a typo must not consume the
+      // single-use anti-bot challenge (the learner then re-answers
+      // a question that was already right). The challenge is still
+      // required before any account lookup or creation.
       const username = normalizeUsername(args.username);
       const usernameKey = usernameKeyOf(args.username);
       if (usernameKey === "admin")
@@ -4595,6 +4599,7 @@ export const Actions = {
       )
         throw new Error("Enter a valid date of birth.");
       validateNewPassword(args.password, username, false);
+      await verifyAuthChallenge(ctx, args.challengeId, args.challengeAnswer);
       const db = ctx.db<typeof schema>();
       const [sameName] = await db
         .select({ id: schema.profiles.id })
@@ -4644,13 +4649,11 @@ export const Actions = {
 
   signIn: defineAction({
     description:
-      "Signs in with username + password (anti-bot check): 'admin' opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the one-time setup code is also required while the default is active, and the same code with the default password recovers a forgotten custom admin password), any other username opens that learner profile with its individual progress.",
+      "Signs in with username + password (no anti-bot check at sign-in — registration only): 'admin' opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the one-time setup code is also required while the default is active, and the same code with the default password recovers a forgotten custom admin password), any other username opens that learner profile with its individual progress. Failed attempts are slowed by the progressive lockout.",
     request: z.object({
       username: z.string().trim().min(1).max(40),
       password: z.string().min(1).max(200),
       setupCode: z.string().trim().max(60).default(""),
-      challengeId: z.string().min(1).max(100),
-      challengeAnswer: z.string().trim().min(1).max(20),
     }),
     response: z.object({
       token: z.string(),
@@ -4659,7 +4662,6 @@ export const Actions = {
       mustChangePassword: z.boolean(),
     }),
     async handler(ctx, args) {
-      await verifyAuthChallenge(ctx, args.challengeId, args.challengeAnswer);
       const usernameKey = usernameKeyOf(args.username);
       const db = ctx.db<typeof schema>();
       const generic = new Error("Incorrect username or password.");
@@ -4922,11 +4924,9 @@ export const Actions = {
 
   requestPasswordReset: defineAction({
     description:
-      "Records a password-reset request for a learner account (anti-bot check); the administrator then issues a one-time code from Admin → Users and sends it to the learner. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
+      "Records a password-reset request for a learner account (no anti-bot check; one active request per account, one-hour cooldown after dismissal); the administrator then issues a one-time code from Admin → Users and sends it to the learner. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
     request: z.object({
       username: z.string().trim().min(1).max(40),
-      challengeId: z.string().min(1).max(100),
-      challengeAnswer: z.string().trim().min(1).max(20),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -4934,7 +4934,6 @@ export const Actions = {
       adminAccount: z.boolean(),
     }),
     async handler(ctx, args) {
-      await verifyAuthChallenge(ctx, args.challengeId, args.challengeAnswer);
       const usernameKey = usernameKeyOf(args.username);
       if (usernameKey === "admin")
         return {

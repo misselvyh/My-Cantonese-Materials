@@ -249,9 +249,10 @@ export const passwordResetRequests = sqliteTable("password_reset_requests", {
   resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
 });
 
-// Anti-bot arithmetic challenges (registration, sign-in, reset
-// request): server-issued, single use, 10-minute expiry, only the
-// SHA-256 hash of the answer is stored.
+// Anti-bot arithmetic challenges (registration and contact
+// messages only — never sign-in, Lam 2027-01-01): server-issued,
+// single use, 10-minute expiry, only the SHA-256 hash of the
+// answer is stored.
 export const authChallenges = sqliteTable("auth_challenges", {
   id: text("id").primaryKey(),
   answerHash: text("answer_hash").notNull(),
