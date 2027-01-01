@@ -13,8 +13,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Cantonese" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff6f8" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1219" />
+    <!-- Mobile browser / system bar colour: follows the active app
+         theme (Rose / Steel Blue, light / dark), set before first
+         paint below and updated on every theme change by
+         applyTheme() in legacy.ts. One meta, no media query, so the
+         device scheme can never paint a pink bar over a blue theme. -->
+    <meta name="theme-color" content="#fff6f8" />
     <!-- Logo favicon (粵 over an open book), inline so it works both
          inside the space routes and on the public deployment. -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%20role%3D%22img%22%20aria-label%3D%22My%20Cantonese%20Materials%20logo%22%3E%20%3Ctitle%3EMy%20Cantonese%20Materials%20logo%3C%2Ftitle%3E%20%3Cdefs%3E%20%3ClinearGradient%20id%3D%22bg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%20%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23f278a8%22%2F%3E%3Cstop%20offset%3D%22.55%22%20stop-color%3D%22%23e7548c%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23c73a73%22%2F%3E%20%3C%2FlinearGradient%3E%20%3CclipPath%20id%3D%22clip%22%3E%3Crect%20x%3D%2216%22%20y%3D%2216%22%20width%3D%22480%22%20height%3D%22480%22%20rx%3D%22112%22%2F%3E%3C%2FclipPath%3E%20%3C%2Fdefs%3E%20%3Crect%20x%3D%2216%22%20y%3D%2216%22%20width%3D%22480%22%20height%3D%22480%22%20rx%3D%22112%22%20fill%3D%22url%28%23bg%29%22%2F%3E%20%3Cg%20clip-path%3D%22url%28%23clip%29%22%3E%20%3Ccircle%20cx%3D%22460%22%20cy%3D%2220%22%20r%3D%22160%22%20fill%3D%22%23ffffff%22%20opacity%3D%22.14%22%2F%3E%20%3Cpath%20d%3D%22M408%2082l6.5%2019.5L434%20108l-19.5%206.5L408%20134l-6.5-19.5L382%20108l19.5-6.5z%22%20fill%3D%22%23ffffff%22%20opacity%3D%22.9%22%2F%3E%20%3Cpath%20d%3D%22M96%20134l4%2012%2012%204-12%204-4%2012-4-12-12-4%2012-4z%22%20fill%3D%22%23ffffff%22%20opacity%3D%22.65%22%2F%3E%20%3C%2Fg%3E%20%3Ctext%20x%3D%22256%22%20y%3D%22238%22%20text-anchor%3D%22middle%22%20dominant-baseline%3D%22central%22%20font-family%3D%22%27Noto%20Serif%20TC%27%2C%27Noto%20Serif%20CJK%20TC%27%2C%27Noto%20Sans%20TC%27%2Cserif%22%20font-size%3D%22244%22%20font-weight%3D%22900%22%20fill%3D%22%23ffffff%22%3E%E7%B2%B5%3C%2Ftext%3E%20%3Cpath%20d%3D%22M256%20398C212%20372%20156%20364%20104%20378v56c52-14%20108-6%20152%2020z%22%20fill%3D%22%23fff7fa%22%2F%3E%20%3Cpath%20d%3D%22M256%20398c44-26%20100-34%20152-20v56c-52-14-108-6-152%2020z%22%20fill%3D%22%23fff7fa%22%2F%3E%20%3Cpath%20d%3D%22M140%20402c38-8%2072-6%2098%204M140%20420c38-8%2072-6%2098%204M372%20402c-38-8-72-6-98%204M372%20420c-38-8-72-6-98%204%22%20fill%3D%22none%22%20stroke%3D%22%23d6457f%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%2F%3E%20%3Cpath%20d%3D%22M256%20398v56%22%20stroke%3D%22%23d6457f%22%20stroke-width%3D%227%22%20stroke-linecap%3D%22round%22%2F%3E%20%3Ccircle%20cx%3D%22256%22%20cy%3D%22394%22%20r%3D%2212%22%20fill%3D%22%23ffcd6e%22%2F%3E%20%3C%2Fsvg%3E" />
@@ -69,6 +73,19 @@
         var th = window.localStorage.getItem("cantonese-theme");
         document.documentElement.dataset.theme =
           th === "dark" || th === "masculine" || th === "masculine-light" ? th : "light";
+        /* Bar colour = the active theme's page background. */
+        var barColors = {
+          light: "#fff6f8",
+          dark: "#1e1219",
+          masculine: "#10161d",
+          "masculine-light": "#eef2f5",
+        };
+        var barMeta = document.querySelector('meta[name="theme-color"]');
+        if (barMeta)
+          barMeta.setAttribute(
+            "content",
+            barColors[document.documentElement.dataset.theme] || barColors.light,
+          );
         /* Memorised text size (A− / A+), applied before first paint. */
         var fs = parseFloat(window.localStorage.getItem("cantonese-font-scale"));
         if (fs >= 0.9 && fs <= 1.25)
@@ -79,10 +96,30 @@
   </head>
   <body>
     <div data-generated-space-root="">
-      <div class="bootwrap" role="status" aria-label="Loading your Cantonese lessons">
+      <div class="bootwrap" role="status" aria-label="Loading your lessons…">
         <span class="bootseal" aria-hidden="true">粵</span>
-        <p>Loading your lessons…<br />Chargement de tes leçons…</p>
+        <p id="boot-loading">Loading your lessons…</p>
       </div>
+      <script>
+        /* Boot text in the one selected language only (remembered on
+           this device), never mixed. Same strings as
+           client/src/loading-text.ts. */
+        try {
+          var bootLang = window.localStorage.getItem("cantonese-lang");
+          var bootTexts = {
+            en: "Loading your lessons…",
+            fr: "Chargement de tes leçons…",
+            zh: "載入你嘅課程緊…",
+          };
+          var bootText = bootTexts[bootLang] || bootTexts.en;
+          var bootEl = document.getElementById("boot-loading");
+          if (bootEl) bootEl.textContent = bootText;
+          var bootWrap = document.querySelector(".bootwrap");
+          if (bootWrap) bootWrap.setAttribute("aria-label", bootText);
+          if (bootLang === "fr" || bootLang === "zh")
+            document.documentElement.lang = bootLang === "zh" ? "zh-Hant" : "fr";
+        } catch (e) {}
+      </script>
     </div>
   </body>
 </html>
