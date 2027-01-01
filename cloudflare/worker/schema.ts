@@ -245,6 +245,7 @@ const TABLES: Record<string, TableDef> = {
       email_key TEXT NOT NULL DEFAULT '',
       avatar INTEGER NOT NULL DEFAULT -1,
       is_admin INTEGER NOT NULL DEFAULT 0,
+      is_super_admin INTEGER NOT NULL DEFAULT 0,
       session_token_hash TEXT NOT NULL DEFAULT '',
       session_expires_at INTEGER,
       failed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -265,6 +266,7 @@ const TABLES: Record<string, TableDef> = {
       email_key: "TEXT NOT NULL DEFAULT ''",
       avatar: "INTEGER NOT NULL DEFAULT -1",
       is_admin: "INTEGER NOT NULL DEFAULT 0",
+      is_super_admin: "INTEGER NOT NULL DEFAULT 0",
       session_token_hash: "TEXT NOT NULL DEFAULT ''",
       session_expires_at: "INTEGER",
       failed_attempts: "INTEGER NOT NULL DEFAULT 0",
@@ -315,7 +317,10 @@ const TABLES: Record<string, TableDef> = {
       code_attempts INTEGER NOT NULL DEFAULT 0,
       requested_at INTEGER NOT NULL,
       issued_at INTEGER,
-      resolved_at INTEGER
+      resolved_at INTEGER,
+      email_status TEXT NOT NULL DEFAULT '',
+      email_error TEXT NOT NULL DEFAULT '',
+      email_sent_at INTEGER
     )`,
     columns: {
       id: "TEXT NOT NULL DEFAULT ''",
@@ -328,6 +333,9 @@ const TABLES: Record<string, TableDef> = {
       requested_at: "INTEGER NOT NULL DEFAULT 0",
       issued_at: "INTEGER",
       resolved_at: "INTEGER",
+      email_status: "TEXT NOT NULL DEFAULT ''",
+      email_error: "TEXT NOT NULL DEFAULT ''",
+      email_sent_at: "INTEGER",
     },
   },
   auth_challenges: {
