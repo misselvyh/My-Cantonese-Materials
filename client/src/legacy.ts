@@ -4293,14 +4293,14 @@ function renderHome(){
     +"</div></div></header>"
     +'<div class="wrap"><section class="block lessons-block"><div class="lessons-head"><div><h2>'+t("booksTitle")+'</h2>'
     +'<p class="sub">'+esc(t("booksSub"))+"</p></div></div>"
-    +'<div class="lesson-toolbar"><div class="searchbox lesson-search">'+icon("search")
+    +'<div class="searchbar sticky-search lesson-searchbar"><div class="searchbox lesson-search">'+icon("search")
     +'<input id="lesson-q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'
     +esc(t("searchLessons"))+'" value="'+esc(homeState.q)+'" aria-label="'+esc(t("searchLessons"))+'">'
-    +'<button class="clearbtn'+(homeState.q?" show":"")+'" id="lesson-q-clear" aria-label="'+esc(t("clearFilters"))+'">✕</button></div>'
-    +'<div class="filter-chips" role="group" aria-label="'+esc(t("filterAll"))+'">'
+    +'<button class="clearbtn'+(homeState.q?" show":"")+'" id="lesson-q-clear" aria-label="'+esc(t("clearFilters"))+'">✕</button></div></div>'
+    +'<div class="filter-chips lesson-filter-chips" role="group" aria-label="'+esc(t("filterAll"))+'">'
     +filters.map(function(f){
       return '<button class="fchip" data-home-filter="'+f[0]+'" aria-pressed="'+(homeState.filter===f[0])+'">'+esc(t(f[1]))+"</button>";
-    }).join("")+"</div></div>"
+    }).join("")+"</div>"
     +'<div class="vol-actions"><button class="vol-action" id="expand-all">'+esc(t("expandAll"))+"</button>"
     +'<button class="vol-action" id="collapse-all">'+esc(t("collapseAll"))+"</button></div>"
     +'<div id="lesson-list"></div>'
@@ -5276,10 +5276,10 @@ function renderVocabShell(){
     +'<div class="games-hero vocab-hero"><div class="games-hero-txt"><h2>'+t("vocabTitle")
     +'</h2><p class="sub">'+esc(t("vocabSub"))+'</p></div>'
     +'<img class="games-hero-img vocab-hero-img" '+themedImgAttrs(VOCAB_HERO_IMAGE,VOCAB_HERO_SOBER_IMAGE)+' alt="" loading="lazy" decoding="async"></div>'
-    +'<div class="searchbar" id="searchbar"><div class="searchbox">'
+    +'<div class="searchbar sticky-search" id="searchbar"><div class="searchbox">'
     +'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>'
     +'<input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'+esc(t("searchPh"))+'" value="'+esc(vstate.q)+'">'
-    +'<button class="clearbtn'+(vstate.q?" show":"")+'" id="clear" aria-label="Clear">✕</button></div>'
+    +'<button class="clearbtn'+(vstate.q?" show":"")+'" id="clear" aria-label="Clear">✕</button></div></div>'
     +'<div class="hints"><span>'+esc(t("tryLabel"))+"</span>"
     +["朋友","m4 goi1","ami","merci","謝謝","thank you"].map(function(h){
         return '<button class="hint" data-q="'+esc(h)+'">'+esc(h)+"</button>"; }).join("")
@@ -5321,7 +5321,7 @@ function renderVocabShell(){
     +"</select></div></div>"
     +'<div class="lessonchip'+(vstate.lesson>-1?" show":"")+'" id="lessonchip"><span id="lessonchip-txt">'
     +(vstate.lesson>-1?esc(t("lessonFilter")+" "+lessonShort(vstate.lesson)+" — "+LESSONS[vstate.lesson].t):"")
-    +'</span><button id="lessonchip-x" aria-label="Clear lesson filter">✕</button></div></div>'
+    +'</span><button id="lessonchip-x" aria-label="Clear lesson filter">✕</button></div>'
     +'<div class="lists-panel"><div class="lists-head"><h3>'+icon("bookmark")+esc(t("myLists"))+"</h3>"
     +'<span class="lists-marked" id="lists-marked"></span></div>'
     +'<div class="lists-chips" id="lists-chips"></div>'
@@ -5643,7 +5643,7 @@ function bindStudyList(containerId,kind){
   });
 }
 function studySearchHTML(id,placeholder,value){
-  return '<div class="searchbar"><div class="searchbox">'
+  return '<div class="searchbar sticky-search"><div class="searchbox">'
     +'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>'
     +'<input id="'+id+'" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'
     +esc(placeholder)+'" aria-label="'+esc(placeholder)+'" value="'+esc(value)+'">'
@@ -8303,11 +8303,14 @@ function renderMusic(){
     +'<p class="music-status" id="music-status" role="status" aria-live="polite" hidden></p>'
     /* Scrollable song list only (no dropdown): filter by artist or
        song title and sort by artist above it. */
-    +'<div class="music-list-controls">'
-    +'<label class="music-filter"><span>'+esc(t("musicFilterArtistLabel"))+"</span>"
+    +'<p class="music-search-label" id="music-search-label">'
+    +esc(t("musicFilterArtistLabel"))+"</p>"
+    +'<div class="sticky-search music-searchbar">'
+    +'<label class="music-filter">'
     +'<input type="search" id="music-artist-filter" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="search" enterkeyhint="search"'
     +' placeholder="'+esc(t("musicFilterArtistPh"))+'"'
-    +' aria-label="'+esc(t("musicFilterArtistLabel"))+'"></label>'
+    +' aria-label="'+esc(t("musicFilterArtistLabel"))+'"></label></div>'
+    +'<div class="music-list-controls">'
     +'<div class="music-sort-wrap"><span>'+esc(t("musicSortLabel"))+"</span>"
     +'<div class="music-sort" role="group" aria-label="'+esc(t("musicSortLabel"))+'">'
     +'<button type="button" class="music-sort-btn on" data-music-sort="playlist" aria-pressed="true">'+esc(t("musicSortPlaylist"))+"</button>"
@@ -9410,6 +9413,12 @@ function renderMusic(){
   }
   function openLyricsModal(){
     if(!lyricsPanel) return;
+    /* Chinese characters are shown by default every time the
+       lyrics open (Lam, 2027-01-01), even if they were hidden
+       during a previous viewing; the toggle can hide them again. */
+    if(lessonPrefs.lyricsChars!==true){
+      lessonPrefs.lyricsChars=true; persist();
+    }
     lyricsPanel.hidden=false;
     document.body.classList.add("lyrics-modal-open");
     if(lyricsToggle) lyricsToggle.setAttribute("aria-expanded","true");
@@ -13055,10 +13064,11 @@ function adminVocabHTML(){
     +'<datalist id="vq-cats">'
     +cats.concat(VOCAB_CATS.filter(function(c){return !catCounts[c]}))
       .map(function(c){return '<option value="'+esc(c)+'">'}).join("")+"</datalist>"
-    +'<div class="vq-filters">'
+    +'<div class="sticky-search admin-searchbar">'
     +'<div class="searchbox vq-search">'+icon("search")
     +'<input id="vq-q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'
-    +esc(t("vqSearchPh"))+'" aria-label="'+esc(t("vqSearchPh"))+'" value="'+esc(adminState.vq)+'"></div>'
+    +esc(t("vqSearchPh"))+'" aria-label="'+esc(t("vqSearchPh"))+'" value="'+esc(adminState.vq)+'"></div></div>'
+    +'<div class="vq-filters">'
     +'<label class="vq-filter"><span>'+esc(t("edCategory"))+'</span>'
     +'<select id="vq-cat" aria-label="'+esc(t("edCategory"))+'"><option value="">'
     +esc(t("allCats"))+"</option>"
@@ -14743,10 +14753,14 @@ function loadAdminLyrics(){
             :'<p class="voice-status">'
               +esc(t("adminLyricsCount",
                 {a:withLyrics,b:songs.length}))+"</p>")
-          +'<label>'+esc(t("adminLyricsSearchPh"))
+          +'<p class="admin-search-label">'
+          +esc(t("adminLyricsSearchPh"))+"</p>"
+          +'<div class="sticky-search admin-searchbar">'
+          +'<label class="admin-search-field">'
           +'<input type="search" id="admin-lyrics-search" value="'
           +esc(adminState.lyricsSearch)+'" placeholder="'
-          +esc(t("adminLyricsSearchPh"))+'"></label>'
+          +esc(t("adminLyricsSearchPh"))+'" aria-label="'
+          +esc(t("adminLyricsSearchPh"))+'"></label></div>'
           +'<div class="lyrics-filter-chips" role="group" aria-label="'
           +esc(t("adminLyricsTitle"))+'">'
           +[["all","filterAll",songs.length],

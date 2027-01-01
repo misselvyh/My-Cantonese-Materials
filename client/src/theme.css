@@ -3341,23 +3341,73 @@ html[data-theme="masculine-light"] .culture-hero-img{filter:saturate(.92)}
   .toggle{padding:6px 11px;min-height:36px}
 }
 
-/* ---------- Playlist > Lyrics icon toggles (Lam, 2027-01-01)
-   Show/hide layers + copy are icon-only: 44px touch targets in
-   one row (6 x 44 + gaps fits a 320px phone), active layer filled
-   with the accent soft tint + accent border, hidden layer muted
-   on the card background. Theme tokens only, so light/dark and
-   both sober masculine themes follow. */
+/* ---------- Playlist > Lyrics labelled toggles (Lam, 2027-01-01)
+   Icons alone were not understandable at first glance: each
+   show/hide layer + copy is a pill with a short explicit text
+   label, the pictogram only accompanying it. 44px touch targets,
+   clean wrap on phones (no overflow), active layer filled with
+   the accent soft tint + accent border, hidden layer muted but
+   readable on the card background. Theme tokens only, so
+   light/dark and both sober masculine themes follow. */
 .lyrics-toggles{gap:8px}
-.lyrics-toggles .lyrics-icon-btn{flex:none;width:44px;height:44px;min-height:44px;
-  padding:0;justify-content:center;border-radius:14px;
+.lyrics-toggles .lyrics-toggle-btn{flex:none;min-height:44px;
+  padding:8px 13px;gap:7px;border-radius:999px;
   background:var(--card);color:var(--muted);border-color:var(--line);
+  font-size:calc(13.5px * var(--font-scale,1));font-weight:600;
+  line-height:1.25;white-space:nowrap;max-width:100%;
   touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.lyrics-toggles .lyrics-icon-btn .lyrics-ic{width:21px;height:21px;flex:none}
-.lyrics-toggles .lyrics-icon-btn[aria-pressed="false"] .lyrics-ic{opacity:.65}
-.lyrics-toggles .lyrics-icon-btn[aria-pressed="true"]{
+.lyrics-toggles .lyrics-toggle-btn .lyrics-ic{width:18px;height:18px;flex:none}
+.lyrics-toggles .lyrics-toggle-btn[aria-pressed="false"] .lyrics-ic{opacity:.65}
+.lyrics-toggles .lyrics-toggle-btn[aria-pressed="true"]{
   background:var(--rose-soft);border-color:var(--rose);color:var(--rose-d)}
-.lyrics-toggles .lyrics-copy{margin-left:auto;color:var(--ink)}
+.lyrics-toggles .lyrics-copy{color:var(--ink)}
 .lyrics-toggles .lyrics-copy.is-copied{
   background:var(--jade-soft);border-color:var(--jade);color:var(--jade-d)}
-html[data-theme="masculine"] .lyrics-toggles .lyrics-icon-btn,
-html[data-theme="masculine-light"] .lyrics-toggles .lyrics-icon-btn{border-radius:10px}
+html[data-theme="masculine"] .lyrics-toggles .lyrics-toggle-btn,
+html[data-theme="masculine-light"] .lyrics-toggles .lyrics-toggle-btn{border-radius:10px}
+/* Hidden lyrics layers leave no empty space (Lam, 2027-01-01):
+   hidden layers are not rendered at all, and as a safeguard any
+   empty line / empty lyrics block is display:none, never a
+   reserved-height gap in the grid. */
+.lyrics-line:empty,.lyrics-lines:empty{display:none}
+
+/* ---------- Only the search bar stays fixed (Lam, 2027-01-01) ----------
+   In every tab that has one, the search bar alone is sticky under
+   the global menu; heroes, hints, filters, chips, sorts, counters
+   and lists are ordinary scrolling siblings (the markup keeps
+   them outside the sticky wrapper, whose parent spans the whole
+   tab content so it can travel). Lesson display controls and the
+   lesson footer scroll too. The global menu and the top/bottom
+   scroll buttons keep their existing fixed behaviour. */
+.sticky-search{position:sticky;top:calc(60px + env(safe-area-inset-top,0px));
+  z-index:35;background:color-mix(in srgb,var(--bg) 92%,transparent);
+  backdrop-filter:blur(10px)}
+.searchbar.sticky-search{border-bottom:1px solid var(--line)}
+.music-searchbar,.admin-searchbar{margin:0 -16px;padding:8px 16px;
+  border-bottom:1px solid var(--line)}
+.music-search-label,.admin-search-label{margin:14px 0 6px;
+  font-size:calc(13.5px * var(--font-scale,1));font-weight:600;
+  color:var(--muted)}
+.music-searchbar .music-filter{display:block}
+.music-list-controls{margin-top:10px}
+.admin-searchbar .vq-search{width:100%;box-sizing:border-box}
+.admin-search-field{display:block}
+#admin-lyrics-search{display:block;width:100%;box-sizing:border-box;
+  min-height:44px;margin:0;padding:0 12px;border:1.5px solid var(--line);
+  border-radius:14px;background:var(--card);color:var(--ink);font:inherit;
+  font-size:max(16px,calc(16px * var(--font-scale,1)))}
+#admin-lyrics-search:focus-visible{outline:2px solid var(--accent);
+  outline-offset:2px}
+.lesson-filter-chips{margin:10px 0 6px}
+.controls,.lesson-foot{position:static}
+@media (max-width:1024px){
+  .sticky-search{top:calc(92px + env(safe-area-inset-top,0px))}
+}
+@media (max-width:760px){
+  .music-searchbar,.admin-searchbar{padding:7px 12px}
+  .music-search-label,.admin-search-label{margin:9px 0 3px;
+    font-size:calc(12.5px * var(--font-scale,1))}
+  .music-list-controls{margin-top:7px}
+  .lesson-filter-chips{margin:7px 0 4px}
+  #admin-lyrics-search{min-height:42px;border-radius:12px}
+}

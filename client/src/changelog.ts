@@ -40,27 +40,27 @@ export const CHANGELOG: ChangelogEntry[] = [
       title: "Grammar & Culture, music, roles",
       items: [
         "Grammar tab (search, sort, CEFR) and Culture tab (theme/sub-theme). Teacher words in Vocabulary: Typical of Hong Kong / Typical of Guangdong.",
-        "Music never auto-starts; simplified titles show in HK traditional; lyrics characters can hide and copy, layer toggles are icons; background playback strengthened.",
+        "Music never auto-starts; titles in HK traditional; lyrics show Chinese characters by default, hide/copy with labelled toggles; background playback strengthened.",
         "Reset codes auto-emailed on request, never shown in Admin; manual only if sending fails. Super-admin designates roles; plain admin cannot delete/promote.",
-        "Duels, friends, contact, avatar; Drive audio. Culture illustrated by theme like Vocabulary; slimmer phone menu, new tab icons; A−/A+; compact phone search/filters.",
+        "Duels, friends, contact, avatar; Drive audio. Culture illustrated by theme; slimmer phone menu, new icons; A−/A+; only the search bar stays fixed while scrolling.",
       ],
     },
     fr: {
       title: "Grammaire & Culture, musique, rôles",
       items: [
         "Onglets Grammaire (recherche, tri, CECR) et Culture (thème/sous-thème). Mots du professeur au Vocabulaire : Typique de Hong Kong / du Guangdong ; notes sans répétition par livre.",
-        "Musique sans démarrage auto ; titres simplifiés en traditionnel HK ; caractères des paroles masquables et copiables, bascules en icônes ; arrière-plan renforcé.",
+        "Musique sans démarrage auto ; titres en traditionnel HK ; caractères chinois des paroles affichés par défaut, masquables/copiables ; arrière-plan renforcé.",
         "Codes auto-envoyés dès la demande, jamais affichés dans l'Admin ; manuel uniquement si l'envoi échoue. Super-admin désigne les rôles ; admin simple sans suppression ni promotion.",
-        "Duels, amis, contact, avatar ; audio Drive. Culture illustrée par thème comme le Vocabulaire ; menu téléphone plus fin, icônes revues ; A−/A+ ; recherche/filtres mobiles compacts.",
+        "Duels, amis, contact, avatar ; audio Drive. Culture illustrée par thème ; menu téléphone plus fin, icônes revues ; A−/A+ ; seule la recherche reste fixe au défilement.",
       ],
     },
     zh: {
       title: "语法与文化、音乐、角色",
       items: [
         "新增语法页（搜索、排序、CEFR 筛选）与文化页（主题/子主题）。教师词汇加入词汇表：香港常用 / 广东常用；同一本书笔记不再重复。",
-        "音乐不再自动播放；简体歌名显示香港繁体；歌词汉字可隐藏并可复制，图层开关改为图标；背景播放已加强。",
+        "音乐不再自动播放；简体歌名显示香港繁体；歌词汉字默认显示，可隐藏并可复制，图层开关带文字标签；背景播放已加强。",
         "配置邮件服务后，重置代码申请即自动发送，管理后台不显示；自动发送失败时才可手动发码。超级管理员指定角色；普通管理员不能删号或提升他人。",
-        "对决、朋友、联系、头像、滚动按钮；音频接受 Drive 链接。文化卡片按主题配图（与词汇表相同方式）；手机菜单更纤细，标签图标更新；新增 A−/A+ 字号；手机搜索/筛选更紧凑。",
+        "对决、朋友、联系、头像、滚动按钮；音频接受 Drive 链接。文化卡片按主题配图；手机菜单更纤细，图标更新；新增 A−/A+ 字号；滚动时仅搜索栏固定。",
       ],
     },
   },
