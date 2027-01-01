@@ -70,6 +70,7 @@ export interface PublicUser {
   email: string;
   avatar: number;
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
   mustChangePassword: boolean;
   createdAt: string;
   lastLoginAt: string | null;
@@ -156,8 +157,11 @@ var translateTexts = services.translateTexts;
    learner with individual progress), account settings and password
    recovery; Admin → Users manages every account. Guests keep the
    automatic space (verified viewer identity, or progress on this
-   device). Administration: verified owner, signed-in admin account
-   or promoted profile, enforced server-side. */
+   device). Administration (Lam, 2027-01-01): the Admin panel is
+   visible and accessible only to a signed-in account with admin
+   rights — the preconfigured super-admin "admin" (default password
+   changed) or a promoted profile — enforced server-side on every
+   admin action; no owner bypass. */
 var isAdmin = !!session.isAdmin;
 var learner = { isAdmin: isAdmin,
   avatar: (initial.lessonPrefs && typeof initial.lessonPrefs.avatar === "number")
@@ -1784,7 +1788,8 @@ Object.assign(I18N.en, {
   backupSectionExtra: "Settings & cultural notes",
   toolsSub: "Both tools work offline: the complete jyutping dictionary (to-jyutping) and the complete Chinese\u2192English dictionary (CC-CEDICT) are preloaded in the app, on top of the course vocabulary. In the owner\u2019s Muse, an online refinement can complete the rare characters outside the dictionaries; refined results stay on this device.",
   toolJyutSub: "Type or paste Chinese characters: the jyutping (tone as superscript) appears instantly from the preloaded dictionaries (course vocabulary and dialogues first, then the complete to-jyutping dictionary for every other character). The rare characters still outside stay marked \u2014 in the owner\u2019s Muse, online refinement can complete them.",
-  adminOnlyNote: "Administration is reserved to the admin account: sign in as “admin” on the Profile tab (or open the app in the owner's Muse).",
+  superAdmin: "Super-admin",
+  adminOnlyNote: "Administration is reserved to accounts with admin rights: sign in as the super-admin “admin” (or a promoted account) on the Profile tab.",
 });
 Object.assign(I18N.fr, {
   myspace: "Profil", myspaceTitle: "Mon profil",
@@ -1801,7 +1806,8 @@ Object.assign(I18N.fr, {
   backupSectionExtra: "R\u00e9glages et notes culturelles",
   toolsSub: "Les deux outils marchent hors ligne : le dictionnaire jyutping complet (to-jyutping) et le dictionnaire chinois\u2192anglais complet (CC-CEDICT) sont pr\u00e9charg\u00e9s dans l\u2019app, en plus du vocabulaire du cours. Dans le Muse de la propri\u00e9taire, un affinage en ligne peut compl\u00e9ter les rares caract\u00e8res hors dictionnaires ; les r\u00e9sultats affin\u00e9s restent sur cet appareil.",
   toolJyutSub: "Tape ou colle des caract\u00e8res chinois : le jyutping (ton en exposant) s\u2019affiche instantan\u00e9ment depuis les dictionnaires pr\u00e9charg\u00e9s (vocabulaire et dialogues du cours d\u2019abord, puis le dictionnaire to-jyutping complet pour chaque autre caract\u00e8re). Les rares caract\u00e8res encore hors dictionnaire restent marqu\u00e9s \u2014 dans le Muse de la propri\u00e9taire, l\u2019affinage en ligne peut les compl\u00e9ter.",
-  adminOnlyNote: "L\u2019administration est r\u00e9serv\u00e9e \u00e0 la propri\u00e9taire de cet Espace : ouvre l\u2019app dans ton Muse pour g\u00e9rer les livres, le\u00e7ons, paroles et packages ; il n\u2019y a rien \u00e0 remplir ici.",
+  superAdmin: "Super-admin",
+  adminOnlyNote: "L\u2019administration est r\u00e9serv\u00e9e aux comptes ayant les droits admin : connecte-toi en super-admin \u00ab admin \u00bb (ou avec un compte promu) dans l\u2019onglet Profil.",
 });
 Object.assign(I18N.zh, {
   myspace: "\u6211\u7684\u7a7a\u9593", myspaceTitle: "\u6211\u7684\u5b78\u7fd2\u7a7a\u9593",
@@ -1818,7 +1824,8 @@ Object.assign(I18N.zh, {
   backupSectionExtra: "\u8a2d\u5b9a\u540c\u6587\u5316\u7b46\u8a18",
   toolsSub: "\u5169\u500b\u5de5\u5177\u90fd\u4e0d\u4f7f\u4e0a\u7db2\uff1a\u5b8c\u6574\u7cb5\u62fc\u5b57\u5178\uff08to-jyutping\uff09\u540c\u5b8c\u6574\u6f22\u82f1\u5b57\u5178\uff08CC-CEDICT\uff09\u90fd\u9810\u8f09\u55ba app \u5165\u9762\uff0c\u8ab2\u7a0b\u8a5e\u5f59\u4e4b\u5916\u518d\u88dc\u9f4a\u3002\u55ba\u64c1\u6709\u4eba\u5605 Muse \u5165\u9762\uff0c\u4e0a\u7db2\u4fee\u98fe\u53ef\u4ee5\u88dc\u9f4a\u5c11\u6578\u5b57\u5178\u4e4b\u5916\u5605\u5b57\uff1b\u4fee\u98fe\u54d7\u5605\u7d50\u679c\u6703\u7559\u55ba\u5462\u90e8\u6a5f\u3002",
   toolJyutSub: "\u6253\u6216\u8005\u8cbc\u4e0a\u6f22\u5b57\uff1a\u7cb5\u62fc\uff08\u8072\u8abf\u4e0a\u6a19\uff09\u5373\u523b\u7531\u9810\u8f09\u5b57\u5178\u986f\u793a\uff08\u8ab2\u7a0b\u8a5e\u5f59\u540c\u5c0d\u8a71\u5148\uff0c\u5176\u9918\u6f22\u5b57\u7528\u5b8c\u6574 to-jyutping \u5b57\u5178\u88dc\u9f4a\u3002\u3002\u5c11\u6578\u5b57\u5178\u4e4b\u5916\u5605\u5b57\u6703\u6a19\u660e\u2014\u2014\u55ba\u64c1\u6709\u4eba\u5605 Muse \u5165\u9762\uff0c\u4e0a\u7db2\u4fee\u98fe\u53ef\u4ee5\u88dc\u5b8c\u3002",
-  adminOnlyNote: "\u7ba1\u7406\u529f\u80fd\u53ea\u9650\u5462\u500b Space \u5605\u64c1\u6709\u4eba\u3002\u55ba\u4f60\u81ea\u5df1\u5605 Muse \u5165\u9762\u958b\u5462\u500b app\uff0c\u5c31\u53ef\u4ee5\u7ba1\u7406\u8ab2\u672c\u3001\u8ab2\u6587\u3001\u6b4c\u8a5e\u540c packages\uff1b\u5462\u5ea6\u4e0d\u4f7f\u586b\u4efb\u4f55\u5622\u3002",
+  superAdmin: "\u8d85\u7d1a\u7ba1\u7406\u54e1",
+  adminOnlyNote: "\u7ba1\u7406\u529f\u80fd\u53ea\u9650\u6709\u7ba1\u7406\u6b0a\u9650\u5605\u5e33\u6236\uff1a\u55ba\u500b\u4eba\u8cc7\u6599\u9801\u7528\u8d85\u7d1a\u7ba1\u7406\u54e1\u300cadmin\u300d\uff08\u6216\u88ab\u63d0\u5347\u5605\u5e33\u6236\uff09\u767b\u5165\u3002",
 });
 
 /* User accounts wording (restored): registration / sign-in on the
@@ -3265,6 +3272,14 @@ function lessonShort(i){ var l=DATA.lessons[i];
 var view="lessons";
 var renderedViews={};
 function showView(v){
+  /* Admin panel: visible and accessible only with admin rights.
+     Any attempt to open it without them (stale button, language
+     re-render, programmatic call) lands on the Profile sign-in
+     instead, and the admin view is emptied. */
+  if(v==="admin"&&!isAdmin){
+    var adminEl=$("view-admin"); if(adminEl) adminEl.innerHTML="";
+    v="myspace"; renderMySpace();
+  }
   view=v;
   document.body.classList.toggle("music-view-active",v==="music");
   /* Light startup: vocabulary, games and music render on first
@@ -3311,8 +3326,9 @@ function renderSignOutTop(){
 }
 function renderNav(){
   var navIcons={lessons:"book",vocab:"languages",games:"flower",music:"music",tools:"tools",myspace:"heart",admin:"pen"};
-  /* The Admin tab only appears for the verified Space owner, the
-     signed-in admin account or a promoted profile. */
+  /* The Admin tab only appears for a signed-in account with admin
+     rights (super-admin with changed password, or promoted
+     profile) — never for guests, learners or the owner alone. */
   var views=["lessons","vocab","games","music","tools","myspace"];
   if(isAdmin) views.push("admin");
   $("mainnav").innerHTML=views.map(function(v){
@@ -10758,8 +10774,9 @@ function loadAdminUsers(){
             +esc(t("dismissRequest"))+"</button></div>";
         }).join("")+"</div>";
     }
+    var learnerCount = users.filter(function(u){ return !u.isSuperAdmin; }).length;
     html += '<p class="sub">'
-      +esc(t("registeredUsersCount", {x: users.length}))+"</p>";
+      +esc(t("registeredUsersCount", {x: learnerCount}))+"</p>";
     if(!users.length){
       html += '<p class="sub">'+esc(t("noUsersYet"))+"</p>";
     } else {
@@ -10778,17 +10795,22 @@ function loadAdminUsers(){
           return '<div class="admin-row user-row">'
             +avatarHTML(u.username, u.avatar, "user-avatar")
             +'<span class="admin-row-main"><b>'+esc(u.username)
-            +(u.isAdmin
-              ? ' <span class="admin-badge">'+esc(t("admin"))+"</span>" : "")
+            +(u.isSuperAdmin
+              ? ' <span class="admin-badge">'+esc(t("superAdmin"))+"</span>"
+              : u.isAdmin
+                ? ' <span class="admin-badge">'+esc(t("admin"))+"</span>" : "")
             +"</b><small>"+esc(meta)+"</small><small>"+esc(stats)
             +"</small></span>"
-            +'<button class="toolbtn" data-toggle-admin="'+esc(u.id)
+            /* Preconfigured super-admin: permanent rights — no
+               grant/revoke, reset-code or delete controls. */
+            +(u.isSuperAdmin ? "" :
+            '<button class="toolbtn" data-toggle-admin="'+esc(u.id)
             +'" data-is-admin="'+(u.isAdmin ? "1" : "0")+'">'
             +esc(u.isAdmin ? t("revokeAdmin") : t("grantAdmin"))+"</button>"
             +'<button class="toolbtn" data-issue-code="'+esc(u.id)+'">'
             +esc(t("issueResetCode"))+"</button>"
             +'<button class="toolbtn alt" data-delete-user="'+esc(u.id)+'">'
-            +esc(t("deleteUser"))+"</button></div>";
+            +esc(t("deleteUser"))+"</button>")+"</div>";
         }).join("")+"</div>";
     }
     html += '<form class="edit-form auth-form" id="admin-email-form"><h3>'
@@ -10993,7 +11015,10 @@ function renderMySpace(){
   var who = currentUser
     ? avatarHTML(currentUser.username, learner.avatar, "myspace-avatar")
       + esc(t("signedInAs", {x: currentUser.username}))
-      + (isAdmin?' <span class="admin-badge">'+esc(t("admin"))+"</span>":"")
+      + (currentUser.isSuperAdmin
+          ? ' <span class="admin-badge">'+esc(t("superAdmin"))+"</span>"
+          : currentUser.isAdmin
+            ? ' <span class="admin-badge">'+esc(t("admin"))+"</span>" : "")
     : (learner.avatar>=0?avatarHTML("",learner.avatar,"myspace-avatar"):icon("heart"))
       + esc(t("yourStats"));
   var html='<div class="wrap"><section class="block" style="margin-top:26px"><h2>'
@@ -12841,11 +12866,9 @@ function adminTabsHTML(tab){
 function renderAdmin(){
   var el=$("view-admin"); if(!el) return;
   if(!isAdmin){
-    /* Administration: verified owner, signed-in admin account or
-       promoted profile (enforced server-side on every action). */
-    el.innerHTML='<div class="wrap"><section class="block" style="margin-top:26px"><h2>'
-      +esc(t("admin"))+'</h2><p class="sub">'+esc(t("adminOnlyNote"))+"</p>"
-      +"</section></div>";
+    /* No admin rights: no panel at all (showView also redirects to
+       the Profile sign-in). Server actions enforce the same gate. */
+    el.innerHTML="";
     return;
   }
   var allBooks=[];

@@ -284,4 +284,36 @@ describe("user accounts restored", () => {
       admin.indexOf('id="lyrics-add-open"'),
     );
   });
+
+  test("admin panel: admin-rights accounts only, super-admin preconfigured (Lam, 2027-01-01)", () => {
+    // "Panel Admin seulement visible et accessible pour
+    // utilisateurs aux droits admin / Préconfigurer Super-admin."
+    // Server gate: no owner bypass in requireAdmin; panel flag from
+    // the session only, and the super-admin counts only once its
+    // default password has been changed.
+    const gate = actions.slice(
+      actions.indexOf("async function requireAdmin"),
+      actions.indexOf("async function requireSession"),
+    );
+    expect(gate).not.toContain("isOwner");
+    expect(actions).toContain("isAdmin: sessionIsAdmin(session)");
+    expect(actions).not.toContain(
+      "Boolean(ctx.viewer?.isOwner) || sessionIsAdmin(session)",
+    );
+    expect(actions).toContain(
+      'if (session.kind === "admin") return session.admin.isDefault !== 1;',
+    );
+    // Preconfigured super-admin: created on first load in every
+    // copy (getState), flagged isSuperAdmin, permanent rights.
+    expect(actions).toContain("const admin = await ensureAdminAccount(ctx, true);");
+    expect(actions).toContain("isSuperAdmin: true");
+    expect(actions).toContain(".onConflictDoNothing()");
+    // Client: tab only with admin rights, direct open redirected to
+    // the Profile sign-in, panel emptied, super-admin row without
+    // grant/revoke/delete controls.
+    expect(legacy).toContain("if(isAdmin) views.push(\"admin\");");
+    expect(legacy).toContain('if(v==="admin"&&!isAdmin)');
+    expect(legacy).toContain("u.isSuperAdmin ? \"\" :");
+    expect(legacy).toContain('t("superAdmin")');
+  });
 });
