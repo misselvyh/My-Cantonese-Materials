@@ -577,6 +577,7 @@ Object.assign(I18N.en, {
   nmtDownload: "Download model", nmtDelete: "Delete from this device",
   nmtDownloadedSize: "Downloaded: {size} · {date}",
   nmtApproxSize: "≈ {size} (q4), cached on this device only",
+  nmtOriginNote: "The cache belongs to this web address ({origin}): a model downloaded on another address (old workers.dev name, Muse…) is not present here — download it again on this address.",
   nmtTimeout: "First-token timeout on WASM (ms); WebGPU first token 2 s, generation up to 60 s, model load separate",
   nmtConfidenceThreshold: "NMT confidence threshold (mean log-prob/token) — below: low confidence",
   nmtRuntimeMissing: "Model not downloaded yet.",
@@ -602,6 +603,7 @@ Object.assign(I18N.fr, {
   nmtDownload: "Télécharger le modèle", nmtDelete: "Supprimer de cet appareil",
   nmtDownloadedSize: "Téléchargé : {size} · {date}",
   nmtApproxSize: "≈ {size} (q4), en cache sur cet appareil seulement",
+  nmtOriginNote: "Le cache appartient à cette adresse web ({origin}) : un modèle téléchargé sur une autre adresse (ancien nom workers.dev, Muse…) n'est pas présent ici — re-télécharge-le sur cette adresse.",
   nmtTimeout: "Timeout premier token en WASM (ms) ; WebGPU premier token 2 s, génération jusqu'à 60 s, chargement du modèle séparé",
   nmtConfidenceThreshold: "Seuil de confiance NMT (log-prob moyenne/token) — en dessous : confiance faible",
   nmtRuntimeMissing: "Modèle pas encore téléchargé.",
@@ -627,6 +629,7 @@ Object.assign(I18N.zh, {
   nmtDownload: "下載模型", nmtDelete: "喺呢部裝置刪除",
   nmtDownloadedSize: "已下載：{size} · {date}",
   nmtApproxSize: "約 {size}（q4），只快取喺呢部裝置",
+  nmtOriginNote: "快取屬於呢個網址（{origin}）：喺其他網址（舊 workers.dev 名、Muse…）下載嘅模型唔會喺呢度出現——要喺呢個網址重新下載。",
   nmtTimeout: "WASM 首 token 超時（毫秒）；WebGPU 首 token 2 秒，生成最多 60 秒，模型載入分開計",
   nmtConfidenceThreshold: "NMT 信心門檻（每 token 平均 log-prob）——低過就信心低",
   nmtRuntimeMissing: "模型未下載。",
@@ -14005,6 +14008,11 @@ function refreshNmtModelCards(){
       if(status.missingFiles&&status.missingFiles.length)
         text+=" · "+t("nmtDiagMissing",{x:status.missingFiles.join(", ")});
       if(status.error) text+=" — "+status.error;
+      /* The Cache API is per web address: say so plainly when
+         files are missing here, instead of implying a model
+         downloaded on another address should be present. */
+      if(status.id==="hyMt"&&status.state!=="installed")
+        text+=" "+t("nmtOriginNote",{origin:location.origin});
       if(stateEl) stateEl.textContent=text;
       if(delBtn) delBtn.hidden=status.state!=="installed";
       if(dlBtn) dlBtn.hidden=status.state==="installed";
@@ -14049,7 +14057,9 @@ function nmtDiagStateHTML(state){
       +(model.missingFiles.length
         ?" · "+esc(t("nmtDiagMissing",
           {x:model.missingFiles.join(", ")})):"")
-      +(model.error?" — "+esc(model.error):""))
+      +(model.error?" — "+esc(model.error):"")
+      +(model.state!=="installed"
+        ?" "+esc(t("nmtOriginNote",{origin:location.origin})):""))
     +row(t("nmtDiagTokenizer"),
       esc(t(tok.state==="installed"
         ?"packageInstalled":"packageNotInstalled"))
@@ -14316,12 +14326,17 @@ function bindPackagesAdmin(){
       btn.disabled=true;
       if(progress){ progress.hidden=false; progress.value=0; }
       if(stateEl) stateEl.textContent=t("nmtStateDownloading");
-      downloadNmtModel(model,function(downloaded,total){
+      downloadNmtModel(model,function(downloaded,total,detail){
         if(progress&&total)
           progress.value=Math.min(100,Math.round(downloaded/total*100));
         if(stateEl) stateEl.textContent=t("nmtStateDownloading")
           +" "+formatBytes(downloaded)
-          +(total?" / "+formatBytes(total):"");
+          +(total?" / "+formatBytes(total):"")
+          +(detail&&detail.file
+            ?" · "+detail.file+" "+formatBytes(detail.fileDownloaded)
+              +(detail.fileTotal?" / "+formatBytes(detail.fileTotal):"")
+              +(detail.attempt>1?" · retry "+detail.attempt:"")
+            :"");
       }).then(function(status){
         btn.disabled=false;
         if(progress) progress.hidden=true;

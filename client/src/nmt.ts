@@ -320,15 +320,178 @@ export function nmtModelStatuses(
   return statusCache;
 }
 
+/** Per-file download progress detail (Admin shows the current
+ *  file, not just a global byte count). */
+export interface NmtDownloadProgress {
+  file: string;
+  fileDownloaded: number;
+  /** Content-Length of the current file when known (0 = unknown). */
+  fileTotal: number;
+  attempt: number;
+  /** "proxy" = same-origin /api/nmt-model/ (Cloudflare Worker),
+   *  "direct" = huggingface.co from the browser. */
+  source: "proxy" | "direct" | "cache";
+}
+
+/** Same-origin proxy URL served by the Cloudflare Worker
+ *  (cloudflare/worker/nmt-proxy.ts). On surfaces without that
+ *  route (inside Muse) it answers 404/HTML and the download
+ *  falls back to the direct Hugging Face URL. */
+export function nmtProxyUrl(file: string, origin?: string): string {
+  const base =
+    origin ??
+    (typeof location !== "undefined" ? location.origin : "");
+  return `${base}/api/nmt-model/${file}`;
+}
+
+function describeFetchError(error: unknown): string {
+  if (error instanceof Error)
+    return error.name && error.name !== "Error"
+      ? `${error.name}: ${error.message}`
+      : error.message;
+  return String(error);
+}
+
+export interface NmtFetchDeps {
+  fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
+  sleep?: (ms: number) => Promise<void>;
+  origin?: string;
+  maxAttempts?: number;
+}
+
+/** Download one model file as a Blob.
+ *
+ *  Why (Lam, 2027-01-01): on the deployed Cloudflare copy the
+ *  browser-side fetch to huggingface.co died with an opaque
+ *  "Failed to fetch" on the first file, so nothing was cached.
+ *  The six URLs exist and send CORS headers, and the Worker
+ *  served no CSP — the failure is in the device/browser path
+ *  (redirect chain to the Xet CDN, mobile filtering, iframe
+ *  CSP elsewhere). So: try the same-origin Worker proxy first
+ *  (it streams from Hugging Face server-side), fall back to
+ *  the direct URL, retry each file up to 3 times resuming with
+ *  a Range request from the bytes already received, and report
+ *  the exact file + URL + HTTP status / error type on failure
+ *  instead of a bare "Failed to fetch". */
+export async function fetchModelFile(
+  repo: string,
+  file: string,
+  onBytes: (fileDownloaded: number, detail: NmtDownloadProgress) => void,
+  deps: NmtFetchDeps = {},
+): Promise<Blob> {
+  const fetchFn = deps.fetchFn ?? ((url, init) => fetch(url, init));
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const maxAttempts = deps.maxAttempts ?? 3;
+  const sources: { kind: "proxy" | "direct"; url: string }[] = [
+    { kind: "proxy", url: nmtProxyUrl(file, deps.origin) },
+    { kind: "direct", url: modelFileUrl(repo, file) },
+  ];
+  const failures: string[] = [];
+  for (const source of sources) {
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    let fileTotal = 0;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const headers: Record<string, string> = {};
+        if (received > 0) headers.range = `bytes=${received}-`;
+        const response = await fetchFn(source.url, { headers });
+        const contentType = response.headers.get("content-type") || "";
+        if (
+          source.kind === "proxy" &&
+          (!response.ok || contentType.includes("text/html"))
+        ) {
+          // No proxy route on this surface (Muse) or the Worker
+          // could not reach upstream: record and try direct.
+          let detail = `HTTP ${response.status}`;
+          try {
+            const body = (await response.clone().json()) as {
+              error?: string;
+            };
+            if (body.error) detail += ` (${body.error})`;
+          } catch {
+            /* HTML error page: status is detail enough */
+          }
+          failures.push(`${source.kind} ${source.url} → ${detail}`);
+          break;
+        }
+        if (!response.ok && response.status !== 206)
+          throw new Error(`HTTP ${response.status}`);
+        if (received > 0 && response.status === 200) {
+          // Server ignored the Range request: restart this file
+          // rather than appending a duplicate prefix.
+          chunks.length = 0;
+          received = 0;
+        }
+        const rangeTotal = /\/(\d+)\s*$/.exec(
+          response.headers.get("content-range") || "",
+        );
+        const length = Number(response.headers.get("content-length") || 0);
+        fileTotal = rangeTotal
+          ? Number(rangeTotal[1])
+          : length > 0
+            ? received + length
+            : fileTotal;
+        const reader = response.body?.getReader();
+        if (!reader) {
+          const blob = await response.blob();
+          if (received === 0) {
+            onBytes(blob.size, {
+              file, fileDownloaded: blob.size, fileTotal: blob.size,
+              attempt, source: source.kind,
+            });
+            return blob;
+          }
+          chunks.push(new Uint8Array(await blob.arrayBuffer()));
+          received += blob.size;
+        } else {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              received += value.byteLength;
+              onBytes(received, {
+                file, fileDownloaded: received, fileTotal,
+                attempt, source: source.kind,
+              });
+            }
+          }
+        }
+        if (fileTotal > 0 && received < fileTotal)
+          throw new Error(
+            `connection closed at ${received}/${fileTotal} bytes`,
+          );
+        return new Blob(chunks as BlobPart[]);
+      } catch (error) {
+        failures.push(
+          `${source.kind} ${source.url} → ${describeFetchError(error)}` +
+            ` (attempt ${attempt}/${maxAttempts}` +
+            (received ? `, ${received} bytes received, resuming` : "") +
+            ")",
+        );
+        if (attempt < maxAttempts) await sleep(1000 * attempt);
+      }
+    }
+  }
+  throw new Error(`${file}: download failed — ${failures.join("; ")}`);
+}
+
 /** Click-triggered download into the Cache API. Resumable:
  *  files already cached are skipped, so a second click after
- *  an interruption only fetches what is missing. Progress is
- *  reported as downloaded/total bytes. The 1.4 GB weights file
- *  is streamed into the cache response without holding a
- *  second copy when the browser allows it. */
+ *  an interruption only fetches what is missing; within a file,
+ *  retries resume by Range (see fetchModelFile). Bytes are
+ *  stored under the canonical Hugging Face URL whichever source
+ *  served them, so the inference worker is unchanged. Progress
+ *  is reported as downloaded/total bytes plus per-file detail. */
 export async function downloadNmtModel(
   model: NmtModelInfo,
-  onProgress: (downloaded: number, total: number) => void,
+  onProgress: (
+    downloaded: number,
+    total: number,
+    detail?: NmtDownloadProgress,
+  ) => void,
 ): Promise<NmtModelStatus> {
   if (!model.repo) {
     return { id: model.id, state: "unavailable", downloadedBytes: 0, downloadedAt: null, error: model.note, missingFiles: [] };
@@ -348,31 +511,32 @@ export async function downloadNmtModel(
       const url = modelFileUrl(model.repo, file);
       const cached = await cache.match(url);
       if (cached) {
-        downloaded += (await cached.clone().blob()).size;
-        onProgress(downloaded, model.approxBytes);
+        const size = (await cached.clone().blob()).size;
+        downloaded += size;
+        onProgress(downloaded, model.approxBytes, {
+          file, fileDownloaded: size, fileTotal: size,
+          attempt: 0, source: "cache",
+        });
         continue;
       }
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-      const reader = response.body?.getReader();
-      if (!reader) {
-        const blob = await response.blob();
-        downloaded += blob.size;
+      const base = downloaded;
+      const blob = await fetchModelFile(model.repo, file, (n, detail) =>
+        onProgress(base + n, model.approxBytes, detail),
+      );
+      try {
         await cache.put(url, new Response(blob));
-        onProgress(downloaded, model.approxBytes);
-        continue;
+      } catch (error) {
+        throw new Error(
+          `${file}: downloaded ${blob.size} bytes but storing in the ` +
+            `cache failed (${describeFetchError(error)}). ` +
+            "Free space on this device or allow site storage, then retry.",
+        );
       }
-      const chunks: Uint8Array[] = [];
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          downloaded += value.byteLength;
-          onProgress(downloaded, model.approxBytes);
-        }
-      }
-      await cache.put(url, new Response(new Blob(chunks as BlobPart[])));
+      downloaded = base + blob.size;
+      onProgress(downloaded, model.approxBytes, {
+        file, fileDownloaded: blob.size, fileTotal: blob.size,
+        attempt: 0, source: "cache",
+      });
     }
     const status: NmtModelStatus = {
       id: model.id, state: "installed", downloadedBytes: downloaded,
