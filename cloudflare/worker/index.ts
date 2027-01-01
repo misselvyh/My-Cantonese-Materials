@@ -18,16 +18,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 import { Actions } from "../../server/src/actions";
 import type { Ctx } from "../space-sdk-shim/index";
-
-/* Minimal binding shapes (avoids a @cloudflare/workers-types dep). */
-interface D1Prepared {
-  bind(...values: unknown[]): D1Prepared;
-  first<T = Record<string, unknown>>(): Promise<T | null>;
-  run(): Promise<unknown>;
-}
-interface D1Like {
-  prepare(sql: string): D1Prepared;
-}
+import { ensureSchema, type D1Like } from "./schema";
 interface R2Like {
   put(
     key: string,
@@ -70,22 +61,24 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/* ---------------- Blob storage (generated-voice audio) ---------------- */
-
-let blobTableReady: Promise<void> | null = null;
-function ensureBlobTable(env: Env): Promise<void> {
-  blobTableReady ??= env.DB.prepare(
-    `CREATE TABLE IF NOT EXISTS blob_store (
-       key TEXT PRIMARY KEY,
-       content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
-       data_base64 TEXT NOT NULL,
-       created_at INTEGER NOT NULL
-     )`,
-  )
-    .run()
-    .then(() => undefined);
-  return blobTableReady;
+/* ---------------- D1 schema self-repair ----------------
+ * Once per isolate, before the first action/blob request: create
+ * any missing table and add any missing column in place (see
+ * schema.ts). This repairs a D1 database created by an earlier
+ * export — e.g. one without the `admin_account` table, which broke
+ * the super-admin sign-in — without touching existing rows, even
+ * if the migrations step was skipped. A failure is not cached, so
+ * the next request retries. */
+let schemaReady: Promise<void> | null = null;
+function ensureDbSchema(env: Env): Promise<void> {
+  schemaReady ??= ensureSchema(env.DB).catch((error: unknown) => {
+    schemaReady = null;
+    throw error;
+  });
+  return schemaReady;
 }
+
+/* ---------------- Blob storage (generated-voice audio) ---------------- */
 
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -116,7 +109,7 @@ async function blobPut(
     throw new Error(
       "Generated audio too large for D1 blob storage; bind an R2 bucket (BLOBS) in wrangler.toml.",
     );
-  await ensureBlobTable(env);
+  await ensureDbSchema(env);
   await env.DB.prepare(
     `INSERT INTO blob_store (key, content_type, data_base64, created_at)
      VALUES (?, ?, ?, ?)
@@ -138,7 +131,7 @@ async function blobGet(env: Env, key: string): Promise<Response> {
       },
     });
   }
-  await ensureBlobTable(env);
+  await ensureDbSchema(env);
   const row = await env.DB.prepare(
     "SELECT content_type, data_base64 FROM blob_store WHERE key = ?",
   )
@@ -307,6 +300,7 @@ async function handleAction(request: Request, env: Env): Promise<Response> {
     return json({ error: message }, 400);
   }
   try {
+    await ensureDbSchema(env);
     const result = await def.handler(makeCtx(env), args as never);
     // Validate the response shape when possible; never break a
     // working action over a schema drift — log and return as-is.
