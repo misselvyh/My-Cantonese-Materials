@@ -5,8 +5,8 @@ Application d'apprentissage du cantonais de Lam, déployée sur
 <https://my-cantonese-materials.edu-lang.workers.dev>
 
 Interface en anglais par défaut, traduite en français et en chinois
-traditionnel (contenu inclus). Thème pastel doux et thème sobre
-clair/nuit.
+traditionnel (contenu inclus). Thèmes nommés par couleur :
+Rose · Clair/Sombre et Bleu acier · Clair/Sombre.
 
 ## Fonctionnalités
 
@@ -113,7 +113,7 @@ C'est aussi le moyen de migrer les données entre environnements.
 ## Logo et assets
 
 Logo 粵 sur livre ouvert : `client/src/assets/logo.svg` (pastel) et
-`logo-sober.svg` (bleu acier, thèmes masculins) ; favicon et icônes
+`logo-sober.svg` (bleu acier, thèmes Bleu acier) ; favicon et icônes
 d'installation dans `cloudflare/public/`. Illustrations et audios des
 leçons dans `client/src/assets/`.
 
