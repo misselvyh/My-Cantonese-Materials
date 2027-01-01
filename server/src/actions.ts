@@ -48,6 +48,9 @@ const lessonPrefsSchema = z.object({
   // Chosen learner-space avatar (0-15, -1 = none), part of the saved
   // preferences so it follows the progress without any form.
   avatar: z.number().int().min(-1).max(15).default(-1),
+  // Text size A− / A+ (90 %–125 % in bounded steps, applied through
+  // the --font-scale CSS variable; the client snaps to a step).
+  fontScale: z.number().min(0.9).max(1.25).default(1),
 });
 
 const gameResultsSchema = z.record(
@@ -109,7 +112,7 @@ const DEFAULT_STATE: z.infer<typeof stateSchema> = {
   lang: "en",
   xp: 0,
   progress: { done: {}, visited: {}, linesHeard: {}, lastLesson: -1 },
-  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
+  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1, fontScale: 1 },
   gameResults: {},
   srs: {},
   learning: { marked: {}, lists: [] },
