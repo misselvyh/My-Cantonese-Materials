@@ -8,7 +8,7 @@
   "nmt": {
     "status": "not_run",
     "model": "onnx-community/HY-MT1.5-1.8B-ONNX (q4)",
-    "reason": "HY-MT was not run in this eval environment: @huggingface/transformers is not importable here (it conflicts with the artifact's reviewed package tree via sharp/detect-libc; the web app runs the same model on onnxruntime-web 1.31.1 + @huggingface/tokenizers in a Web Worker) and the ≈1.4 GB q4 model is click-downloaded per device, not present here. No NMT numbers were produced or invented; scores below are the no-NMT pipeline. Import error: Cannot find package '@huggingface/transformers' imported from ./eval/run.ts"
+    "reason": "HY-MT was not run in this eval environment: @huggingface/transformers is not importable here (it conflicts with the artifact's reviewed package tree via sharp/detect-libc; the web app runs the same model on onnxruntime-web 1.31.1 + @huggingface/tokenizers in a Web Worker) and the ≈1.4 GB q4 model is click-downloaded per device, not present here. No NMT numbers were produced or invented; scores below are the no-NMT pipeline. Import error: Cannot find package '@huggingface/transformers' imported from /home/hatch/workspace/ts-spaces/my-cantonese-materials-app/eval/run.ts"
   },
   "aggregate": {
     "lines": 40,
