@@ -123,6 +123,21 @@ describe("content security policy", () => {
       expect(connect).toContain(host);
   });
 
+  test("script-src/frame-src allow the YouTube playlist player", () => {
+    /* Lam, 2027-01-02: frame-src allowed youtube-nocookie but
+       script-src lacked www.youtube.com, so iframe_api (and the
+       www-widgetapi.js it injects, same host) was CSP-blocked
+       and the playlist showed "player could not load". */
+    const directive = (name: string) =>
+      CONTENT_SECURITY_POLICY.split(";")
+        .map((d) => d.trim())
+        .find((d) => d.startsWith(name));
+    expect(directive("script-src")).toContain("https://www.youtube.com");
+    expect(directive("frame-src")).toContain(
+      "https://www.youtube-nocookie.com");
+    expect(directive("frame-src")).toContain("https://www.youtube.com");
+  });
+
   test("_headers carries the identical CSP", () => {
     const headers = readFileSync(
       join(root, "cloudflare/public/_headers"),

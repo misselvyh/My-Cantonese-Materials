@@ -43,14 +43,18 @@ export function nmtUpstreamUrl(file: string): string {
  * connect-src explicitly allows the model download hosts
  * (direct Hugging Face fallback + its redirect CDNs) so a CSP
  * can never be the reason the download fails; everything else
- * the app really uses is listed too: Google Fonts, YouTube
- * embeds/thumbnails, Google Drive lesson audio, blob: workers
+ * the app really uses is listed too: Google Fonts, the YouTube
+ * IFrame API script (www.youtube.com/iframe_api, which injects
+ * www-widgetapi.js from the same host — without it in
+ * script-src the playlist player could never load, Lam
+ * 2027-01-02), YouTube embeds/thumbnails, Google Drive lesson
+ * audio, blob: workers
  * and WASM for the ONNX runtime. The identical policy is in
  * cloudflare/public/_headers for static-asset responses; a
  * test pins the two copies together. */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://www.youtube.com",
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
