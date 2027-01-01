@@ -766,7 +766,7 @@ function resetCodeEmail(username: string, code: string) {
 async function issueResetCodeForProfile(
   ctx: Ctx,
   profile: ProfileRow,
-  opts: { status?: string; emailStatus?: string } = {},
+  opts: { status?: string; emailStatus?: string; emailError?: string } = {},
 ): Promise<{ code: string; requestId: string }> {
   const db = ctx.db<typeof schema>();
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -800,6 +800,7 @@ async function issueResetCodeForProfile(
     requestedAt: now,
     issuedAt: now,
     emailStatus: opts.emailStatus ?? "",
+    emailError: (opts.emailError ?? "").slice(0, 300),
   });
   return { code, requestId };
 }
@@ -823,6 +824,37 @@ async function traceResetEmail(
       emailSentAt: emailStatus === "sent" ? new Date() : null,
     })
     .where(eq(schema.passwordResetRequests.id, requestId));
+}
+
+/* Manual one-time-code fallback (Lam, 2027-01-01: "peut être
+   actionné manuellement en cas d'échec d'envoi automatisé"): an
+   explicit admin / super-admin action, available ONLY when the
+   automatic email failed (provider refusal, no provider
+   configured, no email address on the account) or no automatic
+   attempt is on record (legacy pending request). When the
+   automatic send succeeded (status "emailed" / emailStatus
+   "sent") or was throttled because a code was already sent,
+   manual issuance is refused server-side and the code is never
+   shown in Admin. Mirror of client/src/app-features.ts
+   manualResetCodeAvailable (drives the button); this copy is the
+   authority. */
+function manualResetCodeAvailable(request: {
+  status: string;
+  emailStatus: string;
+}): boolean {
+  if (request.status === "emailed" || request.emailStatus === "sent")
+    return false;
+  if (request.emailStatus === "throttled") return false;
+  if (
+    request.emailStatus === "failed" ||
+    request.emailStatus === "not_configured" ||
+    request.emailStatus === "no_email"
+  )
+    return request.status === "pending" || request.status === "issued";
+  return (
+    request.emailStatus === "" &&
+    (request.status === "pending" || request.status === "issued")
+  );
 }
 
 /* --- Anti-bot arithmetic challenge --- */
@@ -6202,7 +6234,7 @@ export const Actions = {
 
   adminIssueResetCode: defineAction({
     description:
-      "Admin only, manual fallback: issues a one-time password-reset code for a learner (48-hour expiry; issuing a new code cancels the previous one). Normally the code is emailed automatically on the learner's own request and this action is not needed. When an email provider is configured the code is emailed here too and is NOT returned in clear (code is empty, emailSent=true); only when sending is impossible or refused is the code returned once, with the learner's email for the ready-to-copy manual message. The outcome is traced on the request row.",
+      "Admin or super-admin only, explicit manual fallback (Lam, 2027-01-01): issues a one-time password-reset code by hand ONLY when the learner's automatic email failed or no provider is configured (the failed request in Admin → Users carries the button). When the automatic send succeeded, manual issuance is refused and the code is never shown. The manual code (48-hour expiry, shown once) is returned with the learner's email for the ready-to-copy message; no automatic email is attempted here — sending it is the administrator's explicit act. The original failure trace is kept on the request row.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
@@ -6224,27 +6256,44 @@ export const Actions = {
         .where(eq(schema.profiles.id, args.profileId))
         .limit(1);
       if (!profile) throw new Error("Account not found.");
-      const { code, requestId } = await issueResetCodeForProfile(ctx, profile);
-      const profileEmail = await decryptField(ctx, profile.email);
-      const mail = resetCodeEmail(profile.username, code);
-      const result = profileEmail
-        ? await sendProviderEmail(ctx, {
-            to: profileEmail,
-            subject: mail.subject,
-            text: mail.text,
-          })
-        : { sent: false, provider: "none" as const, error: "no_email" };
-      await traceResetEmail(
-        ctx,
-        requestId,
-        result.sent ? "sent" : "failed",
-        result.sent ? "" : result.error,
+      /* Manual fallback gate: the learner's latest active reset
+         request must show a failed / unconfigured automatic send.
+         No request, an automatically emailed code, or a throttled
+         resend all refuse here — the button is hidden in those
+         cases too, but the server is the authority. */
+      const requests = await db
+        .select()
+        .from(schema.passwordResetRequests)
+        .where(eq(schema.passwordResetRequests.profileId, profile.id))
+        .orderBy(desc(schema.passwordResetRequests.requestedAt));
+      const active = requests.find(
+        (r) =>
+          r.status === "pending" ||
+          r.status === "issued" ||
+          r.status === "emailed",
       );
+      if (!active)
+        throw new Error(
+          "No password-reset request for this account: the learner must ask first (Profile → Forgot your password?). Manual issuance only follows a failed automatic send.",
+        );
+      if (!manualResetCodeAvailable(active))
+        throw new Error(
+          active.status === "emailed" || active.emailStatus === "sent"
+            ? "The one-time code was already emailed automatically to the learner: manual issuance is only available when automatic sending fails."
+            : "Manual issuance is only available when automatic sending fails (or no email provider is configured).",
+        );
+      const failureStatus = active.emailStatus || "not_configured";
+      const failureError = active.emailError || failureStatus;
+      const { code } = await issueResetCodeForProfile(ctx, profile, {
+        status: "issued",
+        emailStatus: failureStatus,
+        emailError: failureError,
+      });
+      const profileEmail = await decryptField(ctx, profile.email);
       const admin = await loadAdminAccount(ctx);
       const settings = await loadEmailSettings(ctx);
       return {
-        // Never in clear when the automatic email went out.
-        code: result.sent ? "" : code,
+        code,
         username: profile.username,
         profileEmail,
         fromEmail: emailConfigured(settings)
@@ -6252,8 +6301,8 @@ export const Actions = {
           : admin
             ? await decryptField(ctx, admin.email)
             : "",
-        emailSent: result.sent,
-        emailError: result.sent ? "" : result.error,
+        emailSent: false,
+        emailError: failureError,
       };
     },
   }),
