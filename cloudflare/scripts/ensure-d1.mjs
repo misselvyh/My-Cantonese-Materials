@@ -59,25 +59,67 @@ if (currentId && currentId !== "REPLACE_WITH_D1_DATABASE_ID") {
   process.exit(0);
 }
 
-// 1. Reuse the database if it already exists on the account.
-let databaseId = "";
-const listed = wrangler(["d1", "list", "--json"]);
-if (listed.status === 0) {
+/* List the account's D1 databases, or fail. DATA-SAFETY RULE
+ * (2027-01-02, lyrics "erased" after a push): a database is only
+ * ever CREATED when this list was read successfully AND contains
+ * no database with our name. Any doubt — unreadable output, a
+ * same-named database whose id cannot be read, several databases
+ * sharing the name — stops the deployment instead of guessing:
+ * creating a fresh empty database and binding the Worker to it
+ * would make every account, progress and restored lyric vanish
+ * from the app even though the real database still exists. */
+function listDatabases() {
+  const listed = wrangler(["d1", "list", "--json"]);
+  if (listed.status !== 0) {
+    fail(
+      "Impossible de lister les bases D1 (token ou Account ID invalide ?).",
+      `${listed.stdout ?? ""}\n${listed.stderr ?? ""}`,
+    );
+  }
   // Wrangler may print warnings before the JSON array: take the array.
   const jsonText = (listed.stdout ?? "").match(/\[[\s\S]*\]/)?.[0];
+  let databases;
   try {
-    const databases = JSON.parse(jsonText ?? "[]");
-    const found = databases.find((d) => d.name === dbName);
-    databaseId = found?.uuid ?? found?.database_id ?? "";
+    databases = JSON.parse(jsonText ?? "");
   } catch {
-    // Fall through to creation; its error will be clearer.
+    databases = null;
   }
-} else {
-  fail(
-    "Impossible de lister les bases D1 (token ou Account ID invalide ?).",
-    `${listed.stdout ?? ""}\n${listed.stderr ?? ""}`,
-  );
+  if (!Array.isArray(databases)) {
+    fail(
+      "Liste des bases D1 illisible : déploiement arrêté sans rien créer, " +
+        "pour ne pas risquer de brancher l'app sur une base vide.",
+      listed.stdout ?? "",
+    );
+  }
+  return databases;
 }
+
+function resolveExistingId(databases) {
+  const matches = databases.filter((d) => d && d.name === dbName);
+  if (matches.length > 1) {
+    fail(
+      `Plusieurs bases D1 portent le nom « ${dbName} » ` +
+        `(${matches.map((d) => d.uuid ?? d.database_id ?? "?").join(", ")}) : ` +
+        "déploiement arrêté. Écris le bon database_id dans wrangler.toml " +
+        "(celui de la base qui contient tes données) puis repousse.",
+    );
+  }
+  const found = matches[0];
+  if (!found) return "";
+  const id = found.uuid ?? found.database_id ?? "";
+  if (!id) {
+    fail(
+      `La base D1 « ${dbName} » existe mais son identifiant est illisible : ` +
+        "déploiement arrêté sans rien créer, pour ne pas brancher l'app " +
+        "sur une base vide.",
+      JSON.stringify(found),
+    );
+  }
+  return id;
+}
+
+// 1. Reuse the database if it already exists on the account.
+let databaseId = resolveExistingId(listDatabases());
 
 // 2. Create it on first deployment.
 if (!databaseId) {
@@ -89,16 +131,9 @@ if (!databaseId) {
     createOut.match(/\b([0-9a-f]{8}-[0-9a-f-]{27})\b/i)?.[1] ??
     "";
   if (!databaseId) {
-    // Lost a race with a parallel run: list again before giving up.
-    const relisted = wrangler(["d1", "list", "--json"]);
-    const jsonText = (relisted.stdout ?? "").match(/\[[\s\S]*\]/)?.[0];
-    try {
-      const databases = JSON.parse(jsonText ?? "[]");
-      const found = databases.find((d) => d.name === dbName);
-      databaseId = found?.uuid ?? found?.database_id ?? "";
-    } catch {
-      // Reported below with the create output.
-    }
+    // Lost a race with a parallel run: list again before giving up
+    // (same strict rules: ambiguity stops the deployment).
+    databaseId = resolveExistingId(listDatabases());
   }
   if (!databaseId) {
     fail(`Impossible de créer la base D1 « ${dbName} ».`, createOut);
