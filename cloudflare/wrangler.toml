@@ -1,0 +1,78 @@
+# My Cantonese Materials — Cloudflare Workers + D1
+# Deploy: npm install && npm run setup   (creates D1, migrates, deploys)
+# See README-DEPLOY.md for the full procedure and options.
+name = "my-cantonese-materials"
+main = "cloudflare/worker/index.ts"
+compatibility_date = "2025-09-01"
+
+# Static client (Vite build in dist/). The Worker runs first so that
+# /api/* is handled by cloudflare/worker/index.ts; everything else is served as
+# a static asset, with SPA fallback to index.html.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+# D1 database (accounts, progress, catalogue, lyrics, messages, duels).
+# `npm run setup` creates it and fills in database_id automatically.
+# Manual alternative:
+#   npx wrangler d1 create my-cantonese-materials
+#   -> paste the printed database_id below, then:
+#   npx wrangler d1 migrations apply DB --remote
+[[d1_databases]]
+binding = "DB"
+database_name = "my-cantonese-materials"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "cloudflare/migrations"
+
+# Optional AI refinement (lesson/sentence translation, Cantonese tool,
+# admin paste parsing). Either set an OpenAI-compatible secret:
+#   npx wrangler secret put AI_API_KEY
+# and adjust AI_MODEL / AI_BASE_URL below (OpenAI, Mistral, Groq…),
+# or enable Workers AI by uncommenting the [ai] block and setting
+# AI_MODEL to a @cf/… model. Without AI, the app still works: offline
+# tools + bundled translations, honest "not available" states.
+[vars]
+AI_BASE_URL = "https://api.openai.com/v1"
+AI_MODEL = "gpt-4o-mini"
+# Optional automatic one-time-code email (password reset). Easiest:
+# configure it in the app, Admin -> Users (provider, verified
+# sender, API key stored encrypted). Or set Worker secrets here:
+#   npx wrangler secret put BREVO_API_KEY   (or RESEND_API_KEY)
+# and uncomment/adjust:
+# EMAIL_PROVIDER = "brevo"   # or "resend"
+# EMAIL_FROM = "you@example.com"  # MUST be verified with the
+#   provider: Brevo = one verified sender address (no domain
+#   needed); Resend = address on a verified domain (SPF/DKIM),
+#   only then can it be do-not-reply@your-domain. An invented
+#   sender address is rejected — there is no fake do-not-reply.
+# EMAIL_FROM_NAME = "My Cantonese Materials"
+# Never commit an API key in this file.
+#
+# Super-admin one-time recovery code (forgotten admin password).
+# In Muse: Profile -> Sign in -> Forgot password -> username
+# "admin" -> "Generate a one-time recovery code" (owner only,
+# shown once, 60-minute expiry). On Cloudflare, set a secret:
+#   npx wrangler secret put ADMIN_RECOVERY_CODE
+# (choose a long random value, e.g. XXXX-XXXX-XXXX-XXXX; optional
+# ADMIN_RECOVERY_CODE_EXPIRES_AT secret/var as ISO date). Then
+# sign in as admin with password "admin" + the code in the
+# setup-code field: password resets to default (forced change)
+# and the code is consumed — rotate the secret for a new code.
+# The original first-configuration code only works while the
+# default admin password is still active.
+
+# [ai]
+# binding = "AI"
+
+# Optional R2 bucket for generated-voice audio. Without it, audio is
+# stored in D1 (blob_store table) — Workers + D1 only. With R2:
+#   npx wrangler r2 bucket create my-cantonese-materials-blobs
+# then uncomment:
+# [[r2_buckets]]
+# binding = "BLOBS"
+# bucket_name = "my-cantonese-materials-blobs"
+
+[observability]
+enabled = true
