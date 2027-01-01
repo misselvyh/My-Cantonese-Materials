@@ -25,7 +25,8 @@ import {
 } from "./lyrics-module";
 import { CHANGELOG, groupChangelogByDate } from "./changelog";
 import ToJyutping from "to-jyutping";
-import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, webGpuAvailable, formatBytes, NMT_RUNTIME_AVAILABLE } from "./nmt";
+import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
+import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport } from "./nmt-diagnostics";
 import { NMT_VALIDATION_CASES, buildNmtValidationReport, evaluateValidationCase, probeWebGpu } from "./nmt-validation";
 
 export interface LearnerSnapshot {
@@ -184,7 +185,22 @@ var catalog = session.catalog || { books: [], volumes: [], lessons: [] };
    modules are enabled and how they are tuned, plus the admin's
    Canton / Hong Kong cultural notes. Received at startup and
    refreshed by the catalogue-sync poll. */
-var moduleSettings = normalizeModuleSettings(session.moduleSettings || DEFAULT_MODULE_SETTINGS);
+var MODULE_SETTINGS_MIRROR_KEY="cantonese-module-settings-v1";
+function readModuleSettingsMirror(){
+  try{
+    var raw=window.localStorage.getItem(MODULE_SETTINGS_MIRROR_KEY);
+    return raw?JSON.parse(raw):null;
+  }catch(e){ return null; }
+}
+function writeModuleSettingsMirror(settings){
+  try{
+    window.localStorage.setItem(MODULE_SETTINGS_MIRROR_KEY,
+      JSON.stringify(settings));
+  }catch(e){ /* mirror is best-effort */ }
+}
+var moduleSettings = normalizeModuleSettings(
+  session.moduleSettings || readModuleSettingsMirror() || DEFAULT_MODULE_SETTINGS);
+if(session.moduleSettings) writeModuleSettingsMirror(moduleSettings);
 var culturalNotes = Array.isArray(session.culturalNotes) ? session.culturalNotes : [];
 
 /* Packages admin, lyrics transcription/translation editing,
@@ -209,7 +225,7 @@ Object.assign(I18N.en, {
   pkgExpressions: "Cantonese expression table", pkgExpressionsDesc: "Multi-word expressions, idioms and lyric phrases in EN/FR/中文, consulted before any dictionary lookup.",
   pkgImproved: "Improved offline translation (lyrics only)", pkgImprovedDesc: "Cantonese segmentation (expressions + course + CC-CEDICT), grammar handling for particles/aspect/negation, EN/FR/中文 post-processing and a confidence score. No network at translation time.",
   lowConfThreshold: "Low-confidence threshold (%)",
-  showLowConf: "Show the low-confidence flag on lyrics lines",
+  showLowConf: "Show the low-confidence flag in the admin lyrics editor (never to learners)",
   pkgPost: "EN/FR/中文 post-processing", pkgPostDesc: "French elision (l'arbre) and spacing before ? ! ; :, English capitalisation and contractions, Chinese full-width punctuation.",
   pkgFallback: "Word-by-word fallback", pkgFallbackDesc: "The previous longest-match dictionary pipeline, kept as fallback when the improved module is disabled.",
   pkgTeacherRegion: "Canton vs Hong Kong teacher notes", pkgTeacherRegionDesc: "Regional vocabulary distinction (Canton/Guangzhou vs Hong Kong) and cultural notes in the teacher's notes.",
@@ -279,7 +295,7 @@ Object.assign(I18N.fr, {
   pkgExpressions: "Table d'expressions cantonaises", pkgExpressionsDesc: "Expressions multi-mots, locutions et phrases de paroles en EN/FR/中文, consultées avant tout dictionnaire.",
   pkgImproved: "Traduction hors ligne améliorée (paroles seulement)", pkgImprovedDesc: "Segmentation cantonaise (expressions + cours + CC-CEDICT), grammaire des particules/aspect/négation, post-traitement EN/FR/中文 et score de confiance. Aucun réseau au moment de traduire.",
   lowConfThreshold: "Seuil de confiance faible (%)",
-  showLowConf: "Afficher le signalement de confiance faible sur les lignes de paroles",
+  showLowConf: "Afficher le signalement de confiance faible dans l'éditeur admin des paroles (jamais aux apprenants)",
   pkgPost: "Post-traitement EN/FR/中文", pkgPostDesc: "Élision française (l'arbre) et espaces avant ? ! ; :, majuscules et contractions anglaises, ponctuation pleine largeur chinoise.",
   pkgFallback: "Fallback mot à mot", pkgFallbackDesc: "L'ancien pipeline dictionnaire par plus longue correspondance, conservé en fallback quand le module amélioré est désactivé.",
   pkgTeacherRegion: "Notes du professeur Canton vs Hong Kong", pkgTeacherRegionDesc: "Distinction du vocabulaire régional (Canton/Guangzhou vs Hong Kong) et notes culturelles dans les notes du professeur.",
@@ -349,7 +365,7 @@ Object.assign(I18N.zh, {
   pkgExpressions: "粵語表達表", pkgExpressionsDesc: "EN/FR/中文多字表達、慣用語同歌詞短語，查字典之前先查呢度。",
   pkgImproved: "改良離線翻譯（只限歌詞）", pkgImprovedDesc: "粵語分詞（表達＋課程＋CC-CEDICT）、助詞／體／否定文法處理、EN/FR/中文後處理同信心分數。翻譯嗰陣唔用網絡。",
   lowConfThreshold: "低信心門檻（%）",
-  showLowConf: "喺歌詞行顯示低信心標記",
+  showLowConf: "喺管理員歌詞編輯器顯示低信心標記（永遠唔顯示俾學員）",
   pkgPost: "EN/FR/中文後處理", pkgPostDesc: "法文省音（l'arbre）同 ? ! ; : 前空格、英文大寫同縮寫、中文全形標點。",
   pkgFallback: "逐字 fallback", pkgFallbackDesc: "舊嘅最長配對字典流程，改良模組停用嗰陣做 fallback。",
   pkgTeacherRegion: "廣州 vs 香港老師筆記", pkgTeacherRegionDesc: "老師筆記入面嘅地區詞彙區別（廣州 vs 香港）同文化筆記。",
@@ -438,7 +454,7 @@ Object.assign(I18N.en, {
   nmtDownload: "Download model", nmtDelete: "Delete from this device",
   nmtDownloadedSize: "Downloaded: {size} · {date}",
   nmtApproxSize: "≈ {size} (q4), cached on this device only",
-  nmtTimeout: "Per-line timeout (ms) — then improved rules",
+  nmtTimeout: "First-token timeout on WASM (ms); WebGPU first token 2 s, generation up to 60 s, model load separate",
   nmtConfidenceThreshold: "NMT confidence threshold (mean log-prob/token) — below: low confidence",
   nmtRuntimeMissing: "Model not downloaded yet.",
   nmtWebgpuYes: "WebGPU is available on this device — NMT inference will use it.",
@@ -463,7 +479,7 @@ Object.assign(I18N.fr, {
   nmtDownload: "Télécharger le modèle", nmtDelete: "Supprimer de cet appareil",
   nmtDownloadedSize: "Téléchargé : {size} · {date}",
   nmtApproxSize: "≈ {size} (q4), en cache sur cet appareil seulement",
-  nmtTimeout: "Timeout par ligne (ms) — ensuite règles améliorées",
+  nmtTimeout: "Timeout premier token en WASM (ms) ; WebGPU premier token 2 s, génération jusqu'à 60 s, chargement du modèle séparé",
   nmtConfidenceThreshold: "Seuil de confiance NMT (log-prob moyenne/token) — en dessous : confiance faible",
   nmtRuntimeMissing: "Modèle pas encore téléchargé.",
   nmtWebgpuYes: "WebGPU est disponible sur cet appareil — l'inférence NMT l'utilisera.",
@@ -488,7 +504,7 @@ Object.assign(I18N.zh, {
   nmtDownload: "下載模型", nmtDelete: "喺呢部裝置刪除",
   nmtDownloadedSize: "已下載：{size} · {date}",
   nmtApproxSize: "約 {size}（q4），只快取喺呢部裝置",
-  nmtTimeout: "每行超時（毫秒）——之後用改良規則",
+  nmtTimeout: "WASM 首 token 超時（毫秒）；WebGPU 首 token 2 秒，生成最多 60 秒，模型載入分開計",
   nmtConfidenceThreshold: "NMT 信心門檻（每 token 平均 log-prob）——低過就信心低",
   nmtRuntimeMissing: "模型未下載。",
   nmtWebgpuYes: "呢部裝置有 WebGPU——NMT 推論會用佢。",
@@ -1751,6 +1767,21 @@ Object.assign(I18N.en, {
   backupPrivacy: "",
   backupReplaceWarning: "Replace mode deletes the current data of the selected sections before restoring. Export a fresh backup first if unsure.",
   nmtValidationSub: "Runs the 4 validation phrases (downloads ≈1.4 GB if needed).",
+  nmtDiagTitle: "NMT diagnostic (this device)",
+  nmtDiagSub: "Real state read at load: saved toggle, model/tokenizer files in the cache, WebGPU. No download, no network.",
+  nmtDiagToggle: "HY-MT1.5-1.8B NMT runtime toggle (saved)",
+  nmtDiagMirror: "Device mirror of the toggle",
+  nmtDiagModel: "HY-MT1.5-1.8B-ONNX q4 in cache",
+  nmtDiagTokenizer: "HY-MT tokenizer in cache",
+  nmtDiagWebgpu: "WebGPU",
+  nmtDiagChecking: "checking…",
+  nmtDiagMissing: "missing: {x}",
+  nmtDiagRunExcerpt: "Run diagnostic on the 5 excerpt lines",
+  nmtDiagRunning: "Diagnostic running…",
+  nmtDiagDownload: "Download nmt_diagnostic.json",
+  nmtDiagClearTrace: "Clear trace",
+  nmtDiagTraceEmpty: "No trace yet on this device.",
+  nmtDiagHide: "Hide / show diagnostic",
   adminSub: "",
 });
 Object.assign(I18N.fr, {
@@ -1772,6 +1803,21 @@ Object.assign(I18N.fr, {
   backupPrivacy: "",
   backupReplaceWarning: "Le mode Remplacer supprime les données actuelles des sections sélectionnées avant de restaurer. Exporte d'abord une sauvegarde fraîche en cas de doute.",
   nmtValidationSub: "Lance les 4 phrases de validation (télécharge ≈1,4 Go si besoin).",
+  nmtDiagTitle: "Diagnostic NMT (cet appareil)",
+  nmtDiagSub: "État réel lu au chargement : toggle sauvegardé, fichiers modèle/tokenizer dans le cache, WebGPU. Aucun téléchargement, aucun réseau.",
+  nmtDiagToggle: "Toggle runtime NMT HY-MT1.5-1.8B (sauvegardé)",
+  nmtDiagMirror: "Miroir local du toggle",
+  nmtDiagModel: "HY-MT1.5-1.8B-ONNX q4 dans le cache",
+  nmtDiagTokenizer: "Tokenizer HY-MT dans le cache",
+  nmtDiagWebgpu: "WebGPU",
+  nmtDiagChecking: "vérification…",
+  nmtDiagMissing: "manquant : {x}",
+  nmtDiagRunExcerpt: "Lancer le diagnostic sur les 5 lignes de l'extrait",
+  nmtDiagRunning: "Diagnostic en cours…",
+  nmtDiagDownload: "Télécharger nmt_diagnostic.json",
+  nmtDiagClearTrace: "Effacer la trace",
+  nmtDiagTraceEmpty: "Aucune trace pour l'instant sur cet appareil.",
+  nmtDiagHide: "Masquer / afficher le diagnostic",
   adminSub: "",
 });
 Object.assign(I18N.zh, {
@@ -1793,6 +1839,21 @@ Object.assign(I18N.zh, {
   backupPrivacy: "",
   backupReplaceWarning: "「取代」模式會喺還原之前刪除所選部分現有嘅數據。唔肯定嘅話，先匯出一份新備份。",
   nmtValidationSub: "運行 4 句驗證句（需要時下載約 1.4 GB）。",
+  nmtDiagTitle: "NMT 診斷（呢部裝置）",
+  nmtDiagSub: "載入時讀取嘅真實狀態：已儲存開關、快取入面嘅模型／tokenizer 檔案、WebGPU。唔下載、唔用網絡。",
+  nmtDiagToggle: "HY-MT1.5-1.8B NMT runtime 開關（已儲存）",
+  nmtDiagMirror: "裝置上嘅開關鏡像",
+  nmtDiagModel: "快取入面嘅 HY-MT1.5-1.8B-ONNX q4",
+  nmtDiagTokenizer: "快取入面嘅 HY-MT tokenizer",
+  nmtDiagWebgpu: "WebGPU",
+  nmtDiagChecking: "檢查中…",
+  nmtDiagMissing: "欠缺：{x}",
+  nmtDiagRunExcerpt: "用摘錄 5 行運行診斷",
+  nmtDiagRunning: "診斷運行中…",
+  nmtDiagDownload: "下載 nmt_diagnostic.json",
+  nmtDiagClearTrace: "清除追蹤",
+  nmtDiagTraceEmpty: "呢部裝置暫時未有追蹤記錄。",
+  nmtDiagHide: "隱藏／顯示診斷",
   adminSub: "",
 });
 
@@ -6660,35 +6721,85 @@ function translateLyricsLine(line,target){
    [LOW_CONFIDENCE] with the source text. Stored confidence
    is exp(mean log-prob) in 0..1; the raw mean log-prob stays
    in provenance. */
+function recordLineTrace(line,target,res,skipReason,nmtError,attempt){
+  var timeouts=nmtTimeouts(moduleSettings.nmt.timeoutMs,webGpuAvailable());
+  try{
+    recordNmtTrace({
+      at:new Date().toISOString(),
+      source:String(line||""),
+      target:target,
+      path:res.path||"",
+      model:res.model||null,
+      confidence:(res.provenance&&typeof res.provenance.confidence==="number")
+        ?res.provenance.confidence
+        :(typeof res.confidence==="number"?res.confidence:null),
+      elapsed_ms:attempt?attempt.elapsedMs:(res.elapsedMs||0),
+      timeout_ms:attempt?attempt.timeouts.totalMs:timeouts.totalMs,
+      first_token_deadline_ms:attempt
+        ?attempt.timeouts.firstTokenMs:timeouts.firstTokenMs,
+      load_ms:attempt?attempt.loadMs:null,
+      device:attempt?attempt.device:null,
+      nmt_skip_reason:skipReason||"",
+      nmt_error:nmtError||"",
+      translation:String(res.translation||"")
+    });
+  }catch(e){ /* trace never blocks translation */ }
+}
 async function translateLyricsLineAsync(line,target){
   var sync=translateLyricsLine(line,target);
-  if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE") return sync;
-  if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE) return sync;
+  if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE"){
+    recordLineTrace(line,target,sync,
+      sync.path==="TRANSLATION_MEMORY"?"translation_memory":"phrase_table",
+      "",null);
+    return sync;
+  }
+  if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE){
+    recordLineTrace(line,target,sync,"runtime_disabled","",null);
+    return sync;
+  }
   var attempt=await translateWithNmt(line,target,{
     timeoutMs:moduleSettings.nmt.timeoutMs,
     confidenceThreshold:moduleSettings.nmt.confidenceThreshold});
   if(!attempt||!attempt.result){
-    return Object.assign({},sync,{provenance:Object.assign({},
+    var err=(attempt&&attempt.error)||"not_installed";
+    var fullErr=err+((attempt&&attempt.stack)?"\n"+attempt.stack:"");
+    var res=Object.assign({},sync,{provenance:Object.assign({},
       sync.provenance||{path:sync.path,model:null,
         confidence:sync.confidence,elapsed_ms:0,downloaded_bytes:0},
-      {nmt_error:(attempt&&attempt.error)||"not_installed"})});
+      {nmt_error:err,nmt_skip_reason:classifyNmtSkipReason(err)})});
+    recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt);
+    return res;
   }
   var nmt=attempt.result;
   var confidence01=Math.round(Math.exp(Math.max(-6,Math.min(0,nmt.confidence)))*100)/100;
   if(nmt.confidence<moduleSettings.nmt.confidenceThreshold){
-    return Object.assign({},sync,{translation:line,path:"LOW_CONFIDENCE",
+    /* NMT ran but below the admin threshold (mean log-prob/
+       token): the line is tagged [LOW_CONFIDENCE] with the
+       model + confidence for the admin, and learners keep
+       the rules translation — never the raw source text as
+       a fake translation, never a visible low-confidence
+       message. The NMT output itself is not post-processed
+       by the rules; it is rejected whole. */
+    var low=Object.assign({},sync,{path:"LOW_CONFIDENCE",
       confidence:confidence01,lowConfidence:true,model:nmt.model,
       elapsedMs:nmt.elapsedMs,downloadedBytes:nmt.downloadedBytes,
       provenance:{path:"LOW_CONFIDENCE",model:nmt.model,
         confidence:nmt.confidence,elapsed_ms:nmt.elapsedMs,
-        downloaded_bytes:nmt.downloadedBytes,device:nmt.device}});
+        downloaded_bytes:nmt.downloadedBytes,device:nmt.device,
+        nmt_skip_reason:"low_confidence_below_threshold"}});
+    recordLineTrace(line,target,low,"low_confidence_below_threshold",
+      "nmt confidence "+nmt.confidence+" < threshold "
+        +moduleSettings.nmt.confidenceThreshold,attempt);
+    return low;
   }
-  return Object.assign({},sync,{translation:nmt.translation,path:"NMT",
+  var ok=Object.assign({},sync,{translation:nmt.translation,path:"NMT",
     confidence:confidence01,lowConfidence:false,model:nmt.model,
     elapsedMs:nmt.elapsedMs,downloadedBytes:nmt.downloadedBytes,
     provenance:{path:"NMT",model:nmt.model,confidence:nmt.confidence,
       elapsed_ms:nmt.elapsedMs,downloaded_bytes:nmt.downloadedBytes,
       device:nmt.device,device_errors:nmt.deviceErrors||[]}});
+  recordLineTrace(line,target,ok,"","",attempt);
+  return ok;
 }
 /* Translation-path codes (PHRASE_TABLE, IMPROVED_RULES,
    FALLBACK_DICT, LOW_CONFIDENCE, TRANSLATION_MEMORY, NMT, MANUAL)
@@ -6888,8 +6999,15 @@ async function annotateLyricsForSave(text){
     if(!ann||!ann.lines) continue;
     for(var i=0;i<ann.lines.length;i++){
       var line=ann.lines[i];
-      if(line.edited||line.path==="TRANSLATION_MEMORY"
-        ||line.path==="PHRASE_TABLE"||line.path==="MANUAL") continue;
+      if(line.edited||line.path==="MANUAL"){
+        recordLineTrace(line.chars,l,
+          {path:"MANUAL",translation:line.translation,model:null,
+           confidence:line.confidence,elapsedMs:0},
+          "manual_edit","",null);
+        continue;
+      }
+      if(line.path==="TRANSLATION_MEMORY"
+        ||line.path==="PHRASE_TABLE") continue;
       if(!/[\u3400-\u9fff\uf900-\ufaff]/.test(line.chars)) continue;
       var res=await translateLyricsLineAsync(line.chars,l);
       if(res.path==="NMT"||res.path==="LOW_CONFIDENCE"){
@@ -8572,6 +8690,64 @@ function renderMusic(){
       renderLyricsDisplay();
       renderLyricsAdmin(false);
     }
+    upgradeLyricsWithNmt(videoId,data);
+  }
+  /* Display-time NMT upgrade (Lam, 2027-01-01): stored lyrics
+     annotated before the model was downloaded/enabled used to
+     keep their [IMPROVED_RULES] translation forever at
+     display, so enabling HY-MT changed nothing the learner
+     (or Lam) could see. When the runtime is enabled AND the
+     model is really in this device's cache, non-manual lines
+     not covered by translation memory / phrase table are
+     retranslated line by line and repainted as they land.
+     Devices without the model (learners, shared link) never
+     run this and keep the stored annotation. No network:
+     inference reads the Cache API only. */
+  var lyricsNmtUpgradeKeys={};
+  function upgradeLyricsWithNmt(videoId,data){
+    if(!data||!data.exists||!data.lines||!data.lines.length) return;
+    if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE) return;
+    var targetLang=lang;
+    nmtModelStatuses().then(async function(statuses){
+      var main=statuses.filter(function(x){ return x.id==="hyMt"; })[0];
+      var tok=statuses.filter(function(x){ return x.id==="tokenizer"; })[0];
+      if(!main||main.state!=="installed"
+        ||!tok||tok.state!=="installed") return;
+      var key=videoId+"|"+targetLang+"|"+(main.downloadedBytes||0)
+        +"|"+moduleSettings.nmt.timeoutMs
+        +"|"+moduleSettings.nmt.confidenceThreshold
+        +"|"+data.lines.map(function(l){ return l.chars; }).join("\n");
+      if(lyricsNmtUpgradeKeys[key]) return;
+      lyricsNmtUpgradeKeys[key]=1;
+      await ensureOfflineDicts();
+      for(var i=0;i<data.lines.length;i++){
+        if(currentVideoId!==videoId||lang!==targetLang) return;
+        var line=data.lines[i];
+        if(!line||line.edited||line.path==="MANUAL"
+          ||line.path==="TRANSLATION_MEMORY"
+          ||line.path==="PHRASE_TABLE"||line.path==="NMT") continue;
+        if(!/[\u3400-\u9fff\uf900-\ufaff]/.test(line.chars)) continue;
+        var res=await translateLyricsLineAsync(line.chars,targetLang);
+        if(res.path==="NMT"||res.path==="LOW_CONFIDENCE"){
+          line.translation=res.translation;
+          line.path=res.path;
+          line.confidence=res.confidence;
+          line.lowConfidence=!!res.lowConfidence;
+          line.model=res.model||undefined;
+          line.elapsedMs=res.elapsedMs;
+          line.downloadedBytes=res.downloadedBytes;
+          lyricsCache[videoId+"|"+targetLang]=data;
+          var panel=$("lyrics-panel");
+          if(panel&&!panel.hidden&&currentVideoId===videoId
+            &&lyricsForVideo===videoId) renderLyricsDisplay();
+        }else{
+          /* Exact skip reason is in the trace; a load failure,
+             timeout or missing file will repeat on every line,
+             so stop instead of grinding through the song. */
+          break;
+        }
+      }
+    }).catch(function(){ /* stored annotation stays displayed */ });
   }
   function loadSongLyrics(force){
     if(!currentVideoId){
@@ -12772,9 +12948,10 @@ function packagesAdminHTML(){
           s:stats.sentences,l:stats.lyrics}))+"</p></div>";
     }
     if(id==="nmtBrowser") return '<div class="pkg-options">'
-      +'<p class="sub" role="status">'
+      +'<p class="sub" role="status" data-nmt-webgpu>'
       +esc(t(webGpuAvailable()?"nmtWebgpuYes":"nmtWebgpuNo"))+"</p>"
-      +'<p class="sub" role="note">'+esc(t("nmtRuntimeMissing"))+"</p>"
+      +'<p class="sub" role="note" data-nmt-runtime-note>'
+      +esc(t("nmtRuntimeMissing"))+"</p>"
       +'<label>'+esc(t("nmtTimeout"))
       +'<input type="number" min="1000" max="60000" step="500" data-pkg-opt="nmtTimeout" value="'
       +draft.nmt.timeoutMs+'"></label>'
@@ -12825,8 +13002,11 @@ function packagesAdminHTML(){
         +'<div class="pkg-head"><div class="pkg-title"><b>'+esc(name)+"</b>"
         +'<small>'+esc(t("packageVersion"))+" "+esc(pkg.version)
         +" · "+esc(pkg.coverage)+"</small></div>"
-        +'<span class="badge '+(pkg.installed?"voice":"lyrics-low-badge")+'">'
-        +esc(t(pkg.installed?"packageInstalled":"packageNotInstalled"))
+        +'<span class="badge '+(pkg.installed?"voice":"lyrics-low-badge")+'"'
+        +' data-pkg-badge="'+esc(pkg.id)+'">'
+        +esc((pkg.id==="nmtHyMt"||pkg.id==="nmtTokenizer")
+          ?t("nmtDiagChecking")
+          :t(pkg.installed?"packageInstalled":"packageNotInstalled"))
         +"</span></div>"
         +'<p class="sub">'+esc(desc)+"</p>"
         +((pkg.id==="nmtBrowser"&&pkg.section)
@@ -12860,6 +13040,23 @@ function packagesAdminHTML(){
     +esc(t("packageTestBtn"))+"</button></div>"
     +'<div id="pkg-test-result" aria-live="polite">'
     +(adminState.pkgTestResult||"")+"</div></div>"
+    +'<details class="nmt-diag" open><summary>'
+    +esc(t("nmtDiagTitle"))+" — "+esc(t("nmtDiagHide"))+"</summary>"
+    +'<p class="sub">'+esc(t("nmtDiagSub"))+"</p>"
+    +'<div id="nmt-diag-state" role="status"><p class="sub">'
+    +esc(t("nmtDiagChecking"))+"</p></div>"
+    +'<div class="form-actions">'
+    +'<button type="button" class="btn primary" id="nmt-diag-run"'
+    +(adminState.nmtDiagRunning?" disabled":"")+">"
+    +esc(t(adminState.nmtDiagRunning?"nmtDiagRunning":"nmtDiagRunExcerpt"))
+    +"</button>"
+    +'<button type="button" class="btn light" id="nmt-diag-download">'
+    +esc(t("nmtDiagDownload"))+"</button>"
+    +'<button type="button" class="btn light" id="nmt-diag-clear">'
+    +esc(t("nmtDiagClearTrace"))+"</button></div>"
+    +'<p class="sub" id="nmt-diag-status" role="status">'
+    +esc(adminState.nmtDiagStatus||"")+"</p>"
+    +'<div id="nmt-diag-trace"></div></details>'
     +'<h3 class="admin-sec">'+esc(t("nmtValidationTitle"))+"</h3>"
     +'<p class="sub">'+esc(t("nmtValidationSub"))+"</p>"
     +'<div class="form-actions">'
@@ -12945,6 +13142,7 @@ function culturalNotesAdminHTML(){
 }
 function applyModuleSettings(settings,keepDraft){
   moduleSettings=normalizeModuleSettings(settings);
+  writeModuleSettingsMirror(moduleSettings);
   if(!keepDraft)
     adminState.pkgDraft=JSON.parse(JSON.stringify(moduleSettings));
   jyutDict=null; jyutDictKey="";
@@ -12983,9 +13181,22 @@ function collectPackageDraft(){
   return adminState.pkgDraft;
 }
 function refreshNmtModelCards(){
-  nmtModelStatuses().then(function(statuses){
+  /* Real state read at load from the Cache API (fresh), for
+     the model card, the tokenizer card, their installed
+     badges and the runtime note — never static text. */
+  nmtModelStatuses({fresh:true}).then(function(statuses){
     statuses.forEach(function(status){
       var card=document.querySelector('[data-nmt-model="'+status.id+'"]');
+      var badge=document.querySelector(
+        '[data-pkg-badge="'+(status.id==="hyMt"?"nmtHyMt":"nmtTokenizer")+'"]');
+      if(badge){
+        var installed=status.state==="installed";
+        badge.textContent=t(installed
+          ?"packageInstalled":"packageNotInstalled");
+        badge.className="badge "+(installed?"voice":"lyrics-low-badge");
+        var section=badge.closest(".pkg-card");
+        if(section) section.classList.toggle("pkg-missing",!installed);
+      }
       if(!card) return;
       var stateEl=card.querySelector("[data-nmt-state]");
       var delBtn=card.querySelector("[data-nmt-delete]");
@@ -12999,13 +13210,141 @@ function refreshNmtModelCards(){
         text+=" · "+t("nmtDownloadedSize",{size:formatBytes(status.downloadedBytes),
           date:status.downloadedAt
             ?new Date(status.downloadedAt).toLocaleDateString():""});
-      if(status.state==="error"&&status.error) text+=" — "+status.error;
-      if(status.state==="unavailable"&&status.error) text+=" — "+status.error;
+      if(status.missingFiles&&status.missingFiles.length)
+        text+=" · "+t("nmtDiagMissing",{x:status.missingFiles.join(", ")});
+      if(status.error) text+=" — "+status.error;
       if(stateEl) stateEl.textContent=text;
       if(delBtn) delBtn.hidden=status.state!=="installed";
       if(dlBtn) dlBtn.hidden=status.state==="installed";
     });
-  }).catch(function(){ /* states stay "not installed" */ });
+    var main=statuses.filter(function(x){ return x.id==="hyMt"; })[0];
+    var note=document.querySelector("[data-nmt-runtime-note]");
+    if(note) note.hidden=!!(main&&main.state==="installed");
+  }).catch(function(){ /* states stay as painted */ });
+  probeWebGpu().then(function(probe){
+    var el=document.querySelector("[data-nmt-webgpu]");
+    if(el) el.textContent=probe.adapter
+      ?t("nmtWebgpuYes")
+      :(t("nmtWebgpuNo")+(probe.error?" — "+probe.error:""));
+  }).catch(function(){});
+}
+
+/* ---- NMT diagnostic panel (Admin → Packages, 2027-01-01) ----
+   Answers, from this device at load: saved toggle, model in
+   cache, tokenizer in cache, WebGPU adapter; then the
+   per-line trace (path, model, confidence, elapsed_ms,
+   timeout, exact skip reason) recorded by the real pipeline,
+   downloadable as JSON. The excerpt button runs Lam's 5
+   quoted lines through translateLyricsLineAsync — no model
+   download, no network; if the model is absent the trace
+   says so, honestly. */
+function nmtDiagStateHTML(state){
+  var yn=function(v){ return esc(t(v?"packageEnabled":"packageDisabled")); };
+  var row=function(label,value){
+    return '<div class="admin-row"><span class="admin-row-main"><b>'
+      +esc(label)+'</b></span><span>'+value+"</span></div>";
+  };
+  var model=state.model, tok=state.tokenizer;
+  return '<div class="admin-list">'
+    +row(t("nmtDiagToggle"),yn(state.runtimeEnabled))
+    +row(t("nmtDiagMirror"),
+      state.runtimeEnabledMirror===null?"—":yn(state.runtimeEnabledMirror))
+    +row(t("nmtDiagModel"),
+      esc(t(model.state==="installed"
+        ?"packageInstalled":"packageNotInstalled"))
+      +(model.downloadedBytes
+        ?" · "+esc(formatBytes(model.downloadedBytes)):"")
+      +(model.missingFiles.length
+        ?" · "+esc(t("nmtDiagMissing",
+          {x:model.missingFiles.join(", ")})):"")
+      +(model.error?" — "+esc(model.error):""))
+    +row(t("nmtDiagTokenizer"),
+      esc(t(tok.state==="installed"
+        ?"packageInstalled":"packageNotInstalled"))
+      +(tok.missingFiles.length
+        ?" · "+esc(t("nmtDiagMissing",
+          {x:tok.missingFiles.join(", ")})):""))
+    +row(t("nmtDiagWebgpu"),
+      esc(state.webgpu.adapter?"WebGPU":state.webgpu.device)
+      +(state.webgpu.error?" — "+esc(state.webgpu.error):""))
+    +"</div>";
+}
+function nmtDiagTraceHTML(){
+  var trace=loadNmtTrace().slice(-20);
+  if(!trace.length)
+    return '<p class="sub">'+esc(t("nmtDiagTraceEmpty"))+"</p>";
+  var rows=trace.map(function(l){
+    return "<tr><td class=\"zh\">"+esc(l.source)+"</td>"
+      +"<td>["+esc(l.path)+"]</td>"
+      +"<td>"+esc(l.model||"—")+"</td>"
+      +"<td>"+(l.confidence===null||l.confidence===undefined
+        ?"—":esc(String(Math.round(l.confidence*1000)/1000)))+"</td>"
+      +"<td>"+esc(String(l.elapsed_ms))+"</td>"
+      +"<td>"+esc(String(l.timeout_ms))+"</td>"
+      +"<td>"+esc(l.nmt_skip_reason||"—")+"</td>"
+      +"<td>"+esc(l.translation||"")+"</td></tr>";
+  }).join("");
+  return '<div class="nmt-trace-wrap"><table class="nmt-trace">'
+    +"<thead><tr><th>source</th><th>path</th><th>model</th>"
+    +"<th>confidence</th><th>elapsed_ms</th><th>timeout_ms</th>"
+    +"<th>nmt_skip_reason</th><th>translation</th></tr></thead>"
+    +"<tbody>"+rows+"</tbody></table></div>";
+}
+async function refreshNmtDiagnostic(){
+  var box=$("nmt-diag-state");
+  var traceBox=$("nmt-diag-trace");
+  if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
+  if(!box) return null;
+  var statuses=await nmtModelStatuses({fresh:true});
+  var probe=await probeWebGpu();
+  var main=statuses.filter(function(x){ return x.id==="hyMt"; })[0]
+    ||{state:"not_installed",downloadedBytes:0,downloadedAt:null,
+       missingFiles:[],error:""};
+  var tok=statuses.filter(function(x){ return x.id==="tokenizer"; })[0]
+    ||{state:"not_installed",missingFiles:[],error:""};
+  var mirror=readModuleSettingsMirror();
+  var state={
+    runtimeEnabled:!!moduleSettings.nmt.enabled,
+    runtimeEnabledMirror:mirror&&mirror.nmt
+      ?!!mirror.nmt.enabled:null,
+    timeoutMs:moduleSettings.nmt.timeoutMs,
+    confidenceThreshold:moduleSettings.nmt.confidenceThreshold,
+    model:{state:main.state,downloadedBytes:main.downloadedBytes||0,
+      downloadedAt:main.downloadedAt||null,
+      missingFiles:main.missingFiles||[],error:main.error||""},
+    tokenizer:{state:tok.state,missingFiles:tok.missingFiles||[],
+      error:tok.error||""},
+    webgpu:probe
+  };
+  adminState.nmtDiagState=state;
+  box.innerHTML=nmtDiagStateHTML(state);
+  return state;
+}
+async function runNmtExcerptDiagnostic(){
+  if(adminState.nmtDiagRunning) return;
+  adminState.nmtDiagRunning=true;
+  var btn=$("nmt-diag-run"), statusEl=$("nmt-diag-status");
+  if(btn){ btn.disabled=true; btn.textContent=t("nmtDiagRunning"); }
+  try{
+    await ensureOfflineDicts();
+    for(var i=0;i<NMT_EXCERPT_LINES.length;i++){
+      var line=NMT_EXCERPT_LINES[i];
+      if(statusEl) statusEl.textContent=
+        t("nmtDiagRunning")+" "+line.source;
+      await translateLyricsLineAsync(line.source,line.target);
+      var traceBox=$("nmt-diag-trace");
+      if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
+    }
+    adminState.nmtDiagStatus="";
+    if(statusEl) statusEl.textContent="";
+  }catch(e){
+    adminState.nmtDiagStatus=String((e&&e.message)||e);
+    if(statusEl) statusEl.textContent=adminState.nmtDiagStatus;
+  }finally{
+    adminState.nmtDiagRunning=false;
+    if(btn){ btn.disabled=false; btn.textContent=t("nmtDiagRunExcerpt"); }
+    refreshNmtDiagnostic();
+  }
 }
 
 /* ---- Forced admin NMT validation (?validate_nmt=1) ----
@@ -13132,6 +13471,31 @@ function maybeStartNmtValidation(){
 }
 function bindPackagesAdmin(){
   refreshNmtModelCards();
+  refreshNmtDiagnostic();
+  var diagRun=$("nmt-diag-run");
+  if(diagRun) diagRun.addEventListener("click",function(){
+    collectPackageDraft();
+    runNmtExcerptDiagnostic();
+  });
+  var diagDl=$("nmt-diag-download");
+  if(diagDl) diagDl.addEventListener("click",async function(){
+    var state=adminState.nmtDiagState||await refreshNmtDiagnostic();
+    if(!state) return;
+    var report=buildNmtDiagnosticReport(state,loadNmtTrace());
+    var blob=new Blob([JSON.stringify(report,null,2)+"\n"],
+      {type:"application/json"});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement("a");
+    a.href=url; a.download="nmt_diagnostic.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); },4000);
+  });
+  var diagClear=$("nmt-diag-clear");
+  if(diagClear) diagClear.addEventListener("click",function(){
+    clearNmtTrace();
+    var traceBox=$("nmt-diag-trace");
+    if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
+  });
   var validateBtn=$("nmt-validate-btn");
   if(validateBtn) validateBtn.addEventListener("click",function(){
     runNmtValidation();
@@ -13170,6 +13534,7 @@ function bindPackagesAdmin(){
         btn.disabled=false;
         if(progress) progress.hidden=true;
         refreshNmtModelCards();
+        refreshNmtDiagnostic();
         if(status.state==="error") adminError(new Error(status.error));
       }).catch(function(e){
         btn.disabled=false;
@@ -13188,6 +13553,7 @@ function bindPackagesAdmin(){
       deleteNmtModel(model).then(function(){
         btn.disabled=false;
         refreshNmtModelCards();
+        refreshNmtDiagnostic();
       }).catch(adminError);
     });
   });
@@ -13276,12 +13642,7 @@ function bindPackagesAdmin(){
         +esc(JSON.stringify(res.provenance||{path:res.path,model:res.model||null,
           confidence:res.confidence,elapsed_ms:res.elapsedMs||0,
           downloaded_bytes:res.downloadedBytes||0}))+"</code></p>"
-        +'<p class="sub">'+esc(t("provenanceTitle"))+": "
-        +esc(JSON.stringify(res.provenance||{path:res.path,
-          model:res.model||null,confidence:res.confidence,
-          elapsed_ms:res.elapsedMs||0,
-          downloaded_bytes:res.downloadedBytes||0}))
-        +"</p></div>";
+        +"</div>";
       adminState.pkgTestResult=html;
       var box=$("pkg-test-result");
       if(box) box.innerHTML=html;

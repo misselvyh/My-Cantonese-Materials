@@ -23,10 +23,17 @@ const EOS_ID = 120020;
 const LAYERS = 32;
 const KV_HEADS = 4;
 const HEAD_DIM = 128;
-const MAX_NEW_TOKENS = 128;
+const MAX_NEW_TOKENS = 256;
 const REPETITION_PENALTY = 1.05;
 
 let runtime = null; // { ort, tokenizer, session, device, downloadedBytes }
+/* Lines run one at a time (a single ONNX session); a cancel
+ * message for the running line is honoured between tokens so
+ * a generation timeout abandons that line only and the
+ * loaded session stays warm for the next one (2027-01-01). */
+let queue = Promise.resolve();
+const cancelledIds = new Set();
+const activeIds = new Set();
 
 async function cachedBytes(cacheName, url) {
   const cache = await caches.open(cacheName);
@@ -117,8 +124,28 @@ function buildPrompt(source, target) {
 
 async function generate(msg) {
   const started = Date.now();
+  const warm = !!runtime;
+  let loaded;
+  try {
+    loaded = await loadRuntime(msg);
+  } catch (error) {
+    // Load failures are tagged so the main thread can cache
+    // the exact error instead of retrying a 1.4 GB load per
+    // line, and so the admin trace shows the real cause.
+    const wrapped = new Error(
+      "load_failed: " + String((error && error.message) || error));
+    wrapped.stack = (error && error.stack) || wrapped.stack;
+    throw wrapped;
+  }
+  const loadMs = Date.now() - started;
   const { ort, tokenizer, session, device, deviceErrors, downloadedBytes } =
-    await loadRuntime(msg);
+    loaded;
+  self.postMessage({
+    type: "progress", id: msg.id, phase: "ready",
+    loadMs, device, warm,
+  });
+  const generationStarted = Date.now();
+  let firstTokenMs = null;
   const prompt = buildPrompt(msg.source, msg.target);
   const encoded = tokenizer.encode(prompt, { add_special_tokens: false });
   let ids = Array.from(encoded.ids, (n) => Number(n));
@@ -135,6 +162,11 @@ async function generate(msg) {
   let stepIds = ids;
   let position = 0;
   for (let step = 0; step < MAX_NEW_TOKENS; step++) {
+    if (cancelledIds.has(msg.id)) {
+      const cancelled = new Error("cancelled");
+      cancelled.name = "NmtCancelled";
+      throw cancelled;
+    }
     const seq = stepIds.length;
     const feeds = Object.assign({}, past, {
       input_ids: new ort.Tensor(
@@ -193,6 +225,13 @@ async function generate(msg) {
     }
     past = nextPast;
     position += seq;
+    if (firstTokenMs === null) {
+      firstTokenMs = Date.now() - generationStarted;
+      self.postMessage({
+        type: "progress", id: msg.id, phase: "first_token",
+        firstTokenMs,
+      });
+    }
     if (bestId === EOS_ID) break;
     generated.push(bestId);
     stepIds = [bestId];
@@ -209,21 +248,41 @@ async function generate(msg) {
     downloadedBytes,
     device,
     deviceErrors: deviceErrors || [],
+    loadMs,
+    firstTokenMs,
   };
 }
 
-self.onmessage = async (event) => {
+self.onmessage = (event) => {
   const msg = event.data || {};
-  if (msg.type !== "translate") return;
-  try {
-    const result = await generate(msg);
-    self.postMessage({ type: "result", id: msg.id, ok: true, result });
-  } catch (error) {
-    self.postMessage({
-      type: "result",
-      id: msg.id,
-      ok: false,
-      error: String((error && error.message) || error),
-    });
+  if (msg.type === "cancel") {
+    if (activeIds.has(msg.id)) cancelledIds.add(msg.id);
+    else self.postMessage({ type: "cancelled", id: msg.id });
+    return;
   }
+  if (msg.type !== "translate") return;
+  activeIds.add(msg.id);
+  queue = queue.then(async () => {
+    try {
+      const result = await generate(msg);
+      self.postMessage({ type: "result", id: msg.id, ok: true, result });
+    } catch (error) {
+      if (error && error.name === "NmtCancelled") {
+        self.postMessage({ type: "cancelled", id: msg.id });
+      } else {
+        // Full message + stack: never masked by a silent
+        // fallback (the caller records both in the admin trace).
+        self.postMessage({
+          type: "result",
+          id: msg.id,
+          ok: false,
+          error: String((error && error.message) || error),
+          stack: String((error && error.stack) || ""),
+        });
+      }
+    } finally {
+      cancelledIds.delete(msg.id);
+      activeIds.delete(msg.id);
+    }
+  });
 };

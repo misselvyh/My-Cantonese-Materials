@@ -119,7 +119,7 @@ export function nmtModels(): NmtModelInfo[] {
       // model_q4.onnx_data 1,405,788,224 + graph + tokenizer
       // (verified on HuggingFace 2026-12-31).
       approxBytes: 1_415_000_000,
-      note: "Single model for Cantonese → English / French / Traditional Chinese. Desktop-first: ≈1.4 GB, downloaded only on click, cached on this device only. WebGPU when available, WASM otherwise, 10 s per-line timeout → improved rules.",
+      note: "Single model for Cantonese → English / French / Traditional Chinese. Desktop-first: ≈1.4 GB, downloaded only on click, cached on this device only. WebGPU when available, WASM otherwise; load and generation have separate deadlines, then improved rules.",
     },
     {
       id: "tokenizer",
@@ -144,7 +144,14 @@ export interface NmtModelStatus {
   downloadedBytes: number;
   downloadedAt: string | null;
   error: string;
+  /** Model files absent from the Cache API on this device,
+   *  read at load — the "installed" state is computed from
+   *  the real cache, never from static text or IndexedDB
+   *  metadata alone (Lam, 2027-01-01). */
+  missingFiles: string[];
 }
+
+export const TOKENIZER_FILES = ["tokenizer.json", "tokenizer_config.json"];
 
 const CACHE_NAME = "cantonese-hy-mt-q4-v1";
 const IDB_NAME = "cantonese-nmt";
@@ -209,48 +216,108 @@ export function modelFileUrl(repo: string, file: string): string {
   return `https://huggingface.co/${repo}/resolve/main/${file}`;
 }
 
-export async function nmtModelStatuses(): Promise<NmtModelStatus[]> {
-  const out: NmtModelStatus[] = [];
-  for (const model of nmtModels()) {
-    if (model.id === "tokenizer") {
-      const main = out.find((s) => s.id === "hyMt");
-      out.push({
-        id: "tokenizer",
-        state: main?.state === "installed" ? "installed" : "not_installed",
-        downloadedBytes: 0,
-        downloadedAt: main?.downloadedAt || null,
-        error: "",
-      });
-      continue;
+let statusCache: Promise<NmtModelStatus[]> | null = null;
+
+export function invalidateNmtStatusCache(): void {
+  statusCache = null;
+}
+
+async function readModelStatuses(): Promise<NmtModelStatus[]> {
+  const saved = await idbGet("hyMt");
+  let cache: Cache | null = null;
+  let cacheError = "";
+  try {
+    cache = await caches.open(CACHE_NAME);
+  } catch (error) {
+    cacheError =
+      "Cache API unavailable on this device: " +
+      (error instanceof Error ? error.message : String(error));
+  }
+  const present = new Map<string, number>();
+  const missing: string[] = [];
+  if (cache) {
+    for (const file of MODEL_FILES) {
+      const hit = await cache.match(modelFileUrl(NMT_MODEL_REPO, file));
+      if (!hit) {
+        missing.push(file);
+        continue;
+      }
+      const len = Number(hit.headers.get("content-length") || 0);
+      present.set(file, Number.isFinite(len) && len > 0 ? len : -1);
     }
-    const saved = await idbGet(model.id);
-    // The cache is the truth: an "installed" record whose
-    // weights were evicted by the browser is not installed.
-    if (saved?.state === "installed" && model.repo) {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        const weights = await cache.match(
-          modelFileUrl(model.repo, "onnx/model_q4.onnx_data"),
-        );
-        if (!weights) {
-          out.push({
-            id: model.id, state: "not_installed", downloadedBytes: 0,
-            downloadedAt: null,
-            error: "cached weights were evicted by the browser — download again",
-          });
-          continue;
-        }
-      } catch {
-        /* cache unreadable: keep the saved record */
+  } else {
+    missing.push(...MODEL_FILES);
+  }
+  const tokenizerMissing = TOKENIZER_FILES.filter((f) => missing.includes(f));
+  const modelMissing = missing.filter((f) => !TOKENIZER_FILES.includes(f));
+  const installed = !!cache && missing.length === 0;
+  let downloadedBytes = saved?.downloadedBytes || 0;
+  if (installed && !downloadedBytes && cache) {
+    // Cache complete but no IndexedDB record (cleared metadata,
+    // earlier silent idb failure): measure the real cached
+    // files and repair the record, instead of reporting
+    // "not installed" over a complete 1.4 GB cache.
+    for (const file of MODEL_FILES) {
+      const known = present.get(file) || 0;
+      if (known > 0) {
+        downloadedBytes += known;
+      } else {
+        const hit = await cache.match(modelFileUrl(NMT_MODEL_REPO, file));
+        if (hit) downloadedBytes += (await hit.clone().blob()).size;
       }
     }
-    out.push(
-      saved && saved.state !== "downloading"
-        ? saved
-        : { id: model.id, state: "not_installed", downloadedBytes: 0, downloadedAt: null, error: "" },
-    );
   }
-  return out;
+  const main: NmtModelStatus = {
+    id: "hyMt",
+    state: !cache ? "unavailable" : installed ? "installed" : "not_installed",
+    downloadedBytes: installed ? downloadedBytes : 0,
+    downloadedAt: installed ? saved?.downloadedAt || null : null,
+    error: cacheError
+      ? cacheError
+      : missing.length && missing.length < MODEL_FILES.length
+        ? "missing from cache: " + missing.join(", ") +
+          " — download again to complete the model"
+        : saved?.state === "error"
+          ? saved.error
+          : "",
+    missingFiles: modelMissing,
+  };
+  if (installed && saved?.state !== "installed") {
+    await idbPut(main);
+  }
+  const tokenizer: NmtModelStatus = {
+    id: "tokenizer",
+    state: !cache
+      ? "unavailable"
+      : tokenizerMissing.length === 0
+        ? "installed"
+        : "not_installed",
+    downloadedBytes: 0,
+    downloadedAt: main.downloadedAt,
+    error: tokenizerMissing.length
+      ? "missing from cache: " + tokenizerMissing.join(", ")
+      : "",
+    missingFiles: tokenizerMissing,
+  };
+  return [main, tokenizer];
+}
+
+/** Real installed state, read from the Cache API (all model
+ *  files + tokenizer files checked individually). Cached in
+ *  memory after the first read so per-line translation does
+ *  not re-scan the cache; pass fresh=true from Admin →
+ *  Packages so the panel always shows the state read at load.
+ *  Download/delete invalidate the cache. */
+export function nmtModelStatuses(
+  opts: { fresh?: boolean } = {},
+): Promise<NmtModelStatus[]> {
+  if (opts.fresh || !statusCache) {
+    statusCache = readModelStatuses().catch((error) => {
+      statusCache = null;
+      throw error;
+    });
+  }
+  return statusCache;
 }
 
 /** Click-triggered download into the Cache API. Resumable:
@@ -264,8 +331,10 @@ export async function downloadNmtModel(
   onProgress: (downloaded: number, total: number) => void,
 ): Promise<NmtModelStatus> {
   if (!model.repo) {
-    return { id: model.id, state: "unavailable", downloadedBytes: 0, downloadedAt: null, error: model.note };
+    return { id: model.id, state: "unavailable", downloadedBytes: 0, downloadedAt: null, error: model.note, missingFiles: [] };
   }
+  loadFailure = null;
+  invalidateNmtStatusCache();
   // Ask the browser to keep the cache (best effort).
   try {
     await navigator.storage?.persist?.();
@@ -307,7 +376,7 @@ export async function downloadNmtModel(
     }
     const status: NmtModelStatus = {
       id: model.id, state: "installed", downloadedBytes: downloaded,
-      downloadedAt: new Date().toISOString(), error: "",
+      downloadedAt: new Date().toISOString(), error: "", missingFiles: [],
     };
     await idbPut(status);
     return status;
@@ -316,6 +385,7 @@ export async function downloadNmtModel(
       id: model.id, state: "error", downloadedBytes: downloaded,
       downloadedAt: null,
       error: error instanceof Error ? error.message : String(error),
+      missingFiles: [],
     };
     await idbPut(status);
     return status;
@@ -324,6 +394,8 @@ export async function downloadNmtModel(
 
 export async function deleteNmtModel(model: NmtModelInfo): Promise<void> {
   stopNmtWorker();
+  loadFailure = null;
+  invalidateNmtStatusCache();
   if (model.repo) {
     const cache = await caches.open(CACHE_NAME);
     for (const file of model.files) {
@@ -348,16 +420,59 @@ export interface NmtTranslation {
   /** Why WebGPU was not used (no navigator.gpu / no adapter /
    *  session failure), when the line ran on WASM. */
   deviceErrors?: string[];
+  /** Time spent loading runtime/session for this line (0 warm). */
+  loadMs?: number;
+  /** Time from generation start to the first token. */
+  firstTokenMs?: number;
+}
+
+export interface NmtTimeouts {
+  /** Worker start + runtime import + reading the cached
+   *  weights + ONNX session creation. Once per session. */
+  loadMs: number;
+  /** Generation start → first token (warm runtime only; the
+   *  cold first generation also compiles shaders, so it is
+   *  bounded by the total deadline instead). */
+  firstTokenMs: number;
+  /** Whole generation, once the first token is out. */
+  totalMs: number;
+}
+
+/** Deadline policy (Lam, 2027-01-01): load is separate (the
+ *  old single 10 s covered the 1.4 GB session load, so NMT
+ *  could never start); on WebGPU the first token must come
+ *  within 2 s once warm, then generation may run to 60 s;
+ *  on WASM the admin timeout bounds the first token. */
+export function nmtTimeouts(
+  timeoutMs: number,
+  webgpu: boolean,
+): NmtTimeouts {
+  const admin = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 10000;
+  return {
+    loadMs: 180000,
+    firstTokenMs: webgpu ? 2000 : Math.max(2000, admin),
+    totalMs: Math.max(60000, admin),
+  };
 }
 
 export interface NmtAttempt {
   result: NmtTranslation | null;
-  /** Why NMT did not produce the line (not_installed /
-   *  timeout / worker error), for visible provenance. */
+  /** Why NMT did not produce the line, exact and unmasked:
+   *  not_installed / tokenizer_not_installed: <files> /
+   *  timeout_load_<ms>ms / timeout_first_token_<ms>ms /
+   *  timeout_total_<ms>ms / load_failed: <message> /
+   *  exception message. Classified by classifyNmtSkipReason. */
   error: string;
+  /** Full stack when the worker threw (admin trace only). */
+  stack?: string;
+  loadMs: number | null;
+  firstTokenMs: number | null;
+  device: string | null;
+  timeouts: NmtTimeouts;
+  elapsedMs: number;
 }
 
-/** Race a promise against the per-line timeout. */
+/** Race a promise against a deadline (kept for callers/tests). */
 export function withNmtTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
@@ -369,8 +484,9 @@ export function withNmtTimeout<T>(
 }
 
 /** Confidence gate: below the admin threshold the NMT output
- *  is rejected and the line becomes [LOW_CONFIDENCE] with the
- *  source text — never a silent degraded output. */
+ *  is rejected and the line becomes [LOW_CONFIDENCE] — never
+ *  a silent degraded output. The threshold applies to the
+ *  NMT mean log-prob/token, not to the rules score. */
 export function nmtConfidenceAccepted(
   confidence: number,
   threshold: number,
@@ -380,10 +496,21 @@ export function nmtConfidenceAccepted(
 
 let worker: Worker | null = null;
 let workerSeq = 0;
-const workerPending = new Map<
-  number,
-  { resolve: (r: NmtAttempt) => void }
->();
+/** A hard load failure (session creation threw) is remembered
+ *  for this page session: following lines report the same
+ *  exact error immediately instead of each retrying a 1.4 GB
+ *  load. Cleared by download/delete. */
+let loadFailure: string | null = null;
+
+interface PendingLine {
+  onProgress: (msg: Record<string, unknown>) => void;
+  onResult: (msg: Record<string, unknown>) => void;
+}
+const workerPending = new Map<number, PendingLine>();
+/** Lines cancelled on a generation timeout, awaiting the
+ *  worker's acknowledgement; no ack within the grace period
+ *  means the worker is stuck and gets terminated. */
+const awaitingCancelAck = new Set<number>();
 
 export function stopNmtWorker(): void {
   if (worker) {
@@ -391,9 +518,10 @@ export function stopNmtWorker(): void {
     worker = null;
   }
   for (const pending of workerPending.values()) {
-    pending.resolve({ result: null, error: "worker_stopped" });
+    pending.onResult({ ok: false, error: "worker_stopped" });
   }
   workerPending.clear();
+  awaitingCancelAck.clear();
 }
 
 function ensureWorker(): Worker {
@@ -402,62 +530,202 @@ function ensureWorker(): Worker {
     type: "module",
   });
   created.onmessage = (event: MessageEvent) => {
-    const msg = event.data || {};
-    if (msg.type !== "result") return;
-    const pending = workerPending.get(msg.id);
+    const msg = (event.data || {}) as Record<string, unknown>;
+    if (msg.type === "cancelled") {
+      awaitingCancelAck.delete(Number(msg.id));
+      return;
+    }
+    const pending = workerPending.get(Number(msg.id));
     if (!pending) return;
-    workerPending.delete(msg.id);
-    pending.resolve(
-      msg.ok
-        ? { result: msg.result as NmtTranslation, error: "" }
-        : { result: null, error: String(msg.error || "worker_error") },
-    );
+    if (msg.type === "progress") pending.onProgress(msg);
+    else if (msg.type === "result") pending.onResult(msg);
   };
   created.onerror = (event) => {
-    // Worker init/runtime failure: reject every pending line
+    // Worker init/runtime failure: fail every pending line
     // with the real error so the caller falls back visibly
     // to the improved rules instead of hanging or crashing.
     const error = "worker_error: " + (event.message || "failed to start");
     if (worker === created) worker = null;
     try { created.terminate(); } catch { /* already dead */ }
     for (const pending of workerPending.values()) {
-      pending.resolve({ result: null, error });
+      pending.onResult({ ok: false, error });
     }
     workerPending.clear();
+    awaitingCancelAck.clear();
   };
   worker = created;
   return created;
 }
 
-/** Inference entry point. Returns result=null (with the
- *  reason) whenever the model is not downloaded on this
- *  device, the worker errors, or the line exceeds the
- *  per-line timeout — on timeout the worker is terminated so
- *  inference really stops, and the caller falls back visibly
- *  to [IMPROVED_RULES] for that line. */
+/** Inference entry point. No network: model files come only
+ *  from the Cache API entry the admin downloaded. Returns
+ *  result=null with the exact reason whenever the model or
+ *  tokenizer is not in cache, loading/generation exceeds its
+ *  deadline, or the worker throws — the caller falls back
+ *  visibly to [IMPROVED_RULES] and records the trace. A
+ *  generation timeout cancels only that line (the loaded
+ *  session stays warm); only a load timeout or a worker
+ *  that ignores cancellation terminates the worker. */
 export async function translateWithNmt(
   source: string,
   target: "en" | "fr" | "zh",
   opts: { timeoutMs: number; confidenceThreshold: number },
 ): Promise<NmtAttempt> {
+  const startedAt = Date.now();
+  const timeouts = nmtTimeouts(opts.timeoutMs, webGpuAvailable());
+  const fail = (
+    error: string,
+    extra: Partial<NmtAttempt> = {},
+  ): NmtAttempt => ({
+    result: null,
+    error,
+    loadMs: null,
+    firstTokenMs: null,
+    device: null,
+    timeouts,
+    elapsedMs: Date.now() - startedAt,
+    ...extra,
+  });
   const statuses = await nmtModelStatuses();
   const main = statuses.find((s) => s.id === "hyMt");
+  const tokenizer = statuses.find((s) => s.id === "tokenizer");
   if (!main || main.state !== "installed") {
-    return { result: null, error: "not_installed" };
+    return fail(
+      main && main.missingFiles.length
+        ? "model_not_installed: missing from cache: " +
+            main.missingFiles.join(", ")
+        : "not_installed",
+    );
   }
+  if (!tokenizer || tokenizer.state !== "installed") {
+    return fail(
+      "tokenizer_not_installed: missing from cache: " +
+        (tokenizer?.missingFiles.join(", ") || "tokenizer.json"),
+    );
+  }
+  if (loadFailure) return fail(loadFailure);
   let wasmUrl: string;
   try {
-    wasmUrl = await assembledWasmUrl();
+    const assembled = await withNmtTimeout(assembledWasmUrl(), 60000);
+    if (assembled === null) return fail("timeout_load_wasm_60000ms");
+    wasmUrl = assembled;
   } catch (error) {
-    return {
-      result: null,
-      error: "wasm_load_failed: " +
+    return fail(
+      "wasm_load_failed: " +
         (error instanceof Error ? error.message : String(error)),
-    };
+      { stack: error instanceof Error ? error.stack : undefined },
+    );
   }
+
   const id = ++workerSeq;
-  const attempt = new Promise<NmtAttempt>((resolve) => {
-    workerPending.set(id, { resolve });
+  return await new Promise<NmtAttempt>((resolve) => {
+    let settled = false;
+    let loadMs: number | null = null;
+    let firstTokenMs: number | null = null;
+    let device: string | null = null;
+    let generationStartedAt = 0;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (fn: () => void, ms: number) => {
+      timers.push(setTimeout(fn, ms));
+    };
+    const settle = (attempt: NmtAttempt) => {
+      if (settled) return;
+      settled = true;
+      for (const timer of timers) clearTimeout(timer);
+      workerPending.delete(id);
+      resolve(attempt);
+    };
+    const cancelLine = (error: string) => {
+      // Ask the worker to abandon this line between tokens;
+      // if it does not answer within the grace period it is
+      // stuck inside a single step and gets terminated (the
+      // next line reloads, under the load deadline).
+      awaitingCancelAck.add(id);
+      try {
+        worker?.postMessage({ type: "cancel", id });
+      } catch {
+        awaitingCancelAck.delete(id);
+      }
+      settle(fail(error, { loadMs, firstTokenMs, device }));
+      // Not in `timers`: settle() cleared those. If the worker
+      // never answers the cancellation, terminate it so the
+      // next line starts from a clean worker.
+      setTimeout(() => {
+        if (awaitingCancelAck.has(id) && worker) stopNmtWorker();
+      }, 5000);
+    };
+
+    workerPending.set(id, {
+      onProgress: (msg) => {
+        if (msg.phase === "ready") {
+          loadMs = Number(msg.loadMs || 0);
+          device = String(msg.device || "") || null;
+          generationStartedAt = Date.now();
+          const warm = msg.warm === true;
+          if (warm) {
+            later(() => {
+              if (firstTokenMs === null)
+                cancelLine(`timeout_first_token_${timeouts.firstTokenMs}ms`);
+            }, timeouts.firstTokenMs);
+          }
+          later(
+            () => cancelLine(`timeout_total_${timeouts.totalMs}ms`),
+            timeouts.totalMs,
+          );
+        } else if (msg.phase === "first_token") {
+          firstTokenMs = generationStartedAt
+            ? Date.now() - generationStartedAt
+            : Number(msg.firstTokenMs || 0);
+        }
+      },
+      onResult: (msg) => {
+        if (settled) return; // late answer after a timeout
+        if (msg.ok) {
+          const result = msg.result as NmtTranslation;
+          settle({
+            result: {
+              ...result,
+              loadMs: loadMs ?? result.loadMs ?? 0,
+              firstTokenMs: firstTokenMs ?? result.firstTokenMs,
+            },
+            error: "",
+            loadMs,
+            firstTokenMs,
+            device: result.device || device,
+            timeouts,
+            elapsedMs: Date.now() - startedAt,
+          });
+        } else {
+          const error = String(msg.error || "worker_error");
+          if (error.startsWith("load_failed:")) loadFailure = error;
+          settle(
+            fail(error, {
+              stack: typeof msg.stack === "string" ? msg.stack : undefined,
+              loadMs,
+              firstTokenMs,
+              device,
+            }),
+          );
+        }
+      },
+    });
+
+    // Load deadline: from posting until the worker reports
+    // the session ready (progress "ready" arms the generation
+    // deadlines above; this timer only fires while loading).
+    later(() => {
+      if (loadMs === null && !settled) {
+        settle(
+          fail(`timeout_load_${timeouts.loadMs}ms`, {
+            loadMs: null,
+            firstTokenMs,
+            device,
+          }),
+        );
+        stopNmtWorker();
+      }
+    }, timeouts.loadMs);
+
     try {
       ensureWorker().postMessage({
         type: "translate",
@@ -478,21 +746,13 @@ export async function translateWithNmt(
         mjsUrl: blobModuleUrl(wasmMjsSource),
       });
     } catch (error) {
-      workerPending.delete(id);
-      resolve({
-        result: null,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      settle(
+        fail(error instanceof Error ? error.message : String(error), {
+          stack: error instanceof Error ? error.stack : undefined,
+        }),
+      );
     }
   });
-  const raced = await withNmtTimeout(attempt, opts.timeoutMs);
-  if (raced === null) {
-    // Visible fallback: kill the worker so the line really
-    // stops consuming the device, then report the timeout.
-    stopNmtWorker();
-    return { result: null, error: `timeout_${opts.timeoutMs}ms` };
-  }
-  return raced;
 }
 
 export function formatBytes(bytes: number): string {

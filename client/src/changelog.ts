@@ -41,7 +41,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       items: [
         "Sign in/register in Profile; sign out in the top bar; anti-bot at registration only. Admin: admin-rights only, super-admin preconfigured; Cloudflare sign-in repaired.",
         "Duels: random opponent (avatar, gender and nationality badges), admins hidden; add friends by username or email and challenge them; contact the admin from the footer.",
-        "Choose your avatar at registration and in Profile; long pages get discreet top/bottom scroll buttons; resetting progress needs a confirming second tap.",
+        "Avatar choice in Profile; top/bottom scroll buttons on long pages; progress reset needs a confirming tap. Lyrics neural translation fixed; confidence flags are admin-only.",
         "Reset codes auto-emailed once a verified sender is configured (Brevo/Resend), manual fallback; owner can generate a one-time super-admin recovery code.",
       ],
     },
@@ -50,7 +50,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       items: [
         "Connexion/inscription dans Profil ; déconnexion en haut ; anti-bot à l'inscription seulement. Admin : droits admin uniquement ; connexion Cloudflare réparée.",
         "Duels : adversaire aléatoire (avatar, badges genre et nationalité), admins cachés ; amis par nom d'utilisateur ou e-mail à défier ; contact admin au pied de page.",
-        "Choisis ton avatar à l'inscription et dans Profil ; boutons discrets haut/bas sur les longues pages ; réinitialiser la progression demande un second toucher de confirmation.",
+        "Avatar dans Profil ; boutons haut/bas sur les longues pages ; réinitialisation à confirmer. Traduction neuronale des paroles corrigée ; confiance réservée à l'admin.",
         "Codes de réinitialisation auto-envoyés si un expéditeur vérifié est configuré (Brevo/Resend), repli manuel ; code de récupération super-admin à usage unique générable.",
       ],
     },
@@ -59,7 +59,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       items: [
         "在个人资料中登录或注册，可从顶栏退出；防机器人检查只在注册时出现。管理面板只对有管理权限的账户可见；超级管理员已预先配置，Cloudflare 登录已修复。",
         "对决：随机对手（头像、性别和国籍徽章），管理员隐藏；可用用户名或电子邮件添加朋友并挑战他们；可在页尾联系管理员。",
-        "注册时和在个人资料中都可以选择头像；长页面新增低调的顶部/底部滚动按钮；重置进度需要再次点击确认。",
+        "可在个人资料中选择头像；长页面有顶部/底部滚动按钮；重置进度需再次确认。歌词神经翻译已修复；信心标记仅管理员可见。",
         "管理员配置已验证发件人（Brevo/Resend）后，重置代码可自动发送，手动代码仍作备用；所有者可生成一次性超级管理员恢复代码。",
       ],
     },

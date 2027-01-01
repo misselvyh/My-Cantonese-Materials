@@ -24,7 +24,12 @@
  *    win over regeneration, and an unchanged text saves its
  *    stored annotation back verbatim;
  *  - translation-path codes stay in the stored data only; no
- *    [PATH] badge is ever rendered here.
+ *    [PATH] badge is ever rendered here;
+ *  - the low-confidence signal is internal traceability: the
+ *    learner display never shows "low confidence" text or a
+ *    percentage (at most a neutral grey dot, no words); the
+ *    admin editor keeps the flag and the confidence value
+ *    (Lam, 2027-01-01).
  */
 
 export type LyricsLang = "en" | "fr" | "zh";
@@ -272,8 +277,37 @@ export function mergeAnnotationsForSave(args: {
   for (const lang of LYRICS_LANGS) {
     const current = args.current[lang];
     if (!textChanged && current && current.lines.length) {
+      /* Stored annotation wins verbatim — EXCEPT a freshly
+       * generated neural-model line: enabling/downloading
+       * HY-MT then saving (or regenerating) must actually
+       * replace the stored rules translation, otherwise the
+       * NMT result computed at save time was silently
+       * discarded whenever the lyrics text had not changed
+       * (Lam, 2027-01-01). Manually edited lines always win. */
+      const stored = alignEditorLines(text, current);
+      const genLines = args.generated[lang]?.lines ?? [];
       out[lang] = {
-        lines: alignEditorLines(text, current),
+        lines: stored.map((line, i) => {
+          const gen =
+            genLines[i] && genLines[i].chars === line.chars
+              ? genLines[i]
+              : undefined;
+          if (
+            gen &&
+            !line.edited &&
+            line.path !== "MANUAL" &&
+            (gen.path === "NMT" ||
+              (gen.path === "LOW_CONFIDENCE" && !!gen.model))
+          ) {
+            return {
+              ...gen,
+              jyut: line.jyut || gen.jyut,
+              note: line.note || gen.note,
+              noteRegion: line.noteRegion || gen.noteRegion,
+            };
+          }
+          return line;
+        }),
         vocab: (current.vocab ?? []).slice(0, 24),
       };
       continue;
@@ -332,17 +366,16 @@ export function lyricsDisplayHTML(
 
   const lines = data.lines
     .map((line) => {
-      const low = line.lowConfidence && labels.showLowConfidence;
+      /* Learner display: no "low confidence" text, no
+       * percentage — internal traceability only. A neutral
+       * grey dot (no words, aria-hidden) is the only signal;
+       * the admin editor shows the flag and the value. */
+      const low = !!line.lowConfidence;
       return (
         '<div class="lyrics-line"><div class="zh lyrics-chars">' +
         escHtml(line.chars) +
         (low
-          ? ' <span class="badge lyrics-low-badge">' +
-            escHtml(labels.lowConfidence) +
-            (line.confidence !== undefined
-              ? " · " + Math.round(line.confidence * 100) + "%"
-              : "") +
-            "</span>"
+          ? ' <span class="lyrics-low-dot" aria-hidden="true"></span>'
           : "") +
         "</div>" +
         (prefs.lyricsJyut && line.jyut
@@ -588,6 +621,12 @@ export function mountLyricsEditor(
           (line.lowConfidence ? "1" : "0") +
           '" data-le-path="' +
           escHtml(line.path || "") +
+          '" data-le-model="' +
+          escHtml(line.model || "") +
+          '" data-le-elapsed="' +
+          (line.elapsedMs !== undefined ? line.elapsedMs : "") +
+          '" data-le-downloaded="' +
+          (line.downloadedBytes !== undefined ? line.downloadedBytes : "") +
           '" data-le-edited="' +
           (line.edited ? "1" : "0") +
           '"><legend><span class="zh">' +
@@ -862,6 +901,13 @@ export function mountLyricsEditor(
             el.dataset.leEdited === "1"
               ? "MANUAL"
               : el.dataset.lePath || undefined,
+          model: el.dataset.leModel || undefined,
+          elapsedMs: el.dataset.leElapsed
+            ? Number(el.dataset.leElapsed)
+            : undefined,
+          downloadedBytes: el.dataset.leDownloaded
+            ? Number(el.dataset.leDownloaded)
+            : undefined,
           edited: el.dataset.leEdited === "1",
         });
       });

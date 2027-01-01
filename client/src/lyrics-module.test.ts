@@ -338,3 +338,127 @@ describe("wiring: spec order, no corruption paths left", () => {
     expect(legacy).toContain("bundledLyricsData(videoId)");
   });
 });
+
+describe("low confidence: hidden from learners, kept for admin (2027-01-01)", () => {
+  const data = {
+    exists: true,
+    title: "摘錄",
+    artist: "",
+    text: "橋段俗套我都竟有眼淚暗湧 幼嫩如小童\n成熟像我已是觀眾 替那一雙主角無緣而肉痛",
+    lines: [
+      {
+        chars: "橋段俗套我都竟有眼淚暗湧 幼嫩如小童",
+        jyut: "kiu4 dyun6 zuk6 tou3",
+        translation: "This cliché scene, yet tears well up.",
+        note: "",
+        confidence: 0.62,
+        lowConfidence: true,
+        path: "IMPROVED_RULES",
+      },
+      {
+        chars: "成熟像我已是觀眾 替那一雙主角無緣而肉痛",
+        jyut: "sing4 suk6 zoeng6 ngo5",
+        translation: "Mature as I am, now a spectator.",
+        note: "",
+        confidence: 0.68,
+        lowConfidence: true,
+        path: "IMPROVED_RULES",
+      },
+    ],
+    vocab: [],
+  };
+
+  test("learner display: no 'low confidence', no 'check this line', no %", () => {
+    const html = lyricsDisplayHTML(data, prefs, labels);
+    const lower = html.toLowerCase();
+    expect(lower).not.toContain("low confidence");
+    expect(lower).not.toContain("check this line");
+    expect(html).not.toContain("62%");
+    expect(html).not.toContain("68%");
+    expect(html).not.toContain("lyrics-low-badge");
+    // At most a neutral grey dot, without words.
+    expect(html).toContain("lyrics-low-dot");
+    // The translations themselves still show.
+    expect(html).toContain("tears well up");
+  });
+
+  test("admin editor still shows the flag and confidence value", () => {
+    const editor = moduleSrc.slice(
+      moduleSrc.indexOf("function rowsHTML"),
+      moduleSrc.indexOf("function statusHTML"),
+    );
+    expect(editor).toContain("labels.lowConfidence");
+    expect(editor).toContain("labels.confidence");
+    expect(editor).toContain("data-le-confidence");
+    expect(editor).toContain("data-le-model");
+  });
+});
+
+describe("save merge: generated NMT replaces stored rules (2027-01-01)", () => {
+  const stored = {
+    lines: [
+      {
+        chars: "銀幕上那對伴侶 幾經給愛情愚弄",
+        jyut: "ngan4 mok6 soeng6",
+        translation: "On the screen that pair couple go through numerous…",
+        note: "",
+        confidence: 0.71,
+        lowConfidence: false,
+        path: "IMPROVED_RULES",
+      },
+      {
+        chars: "告別再重逢 只有後悔沒有作用",
+        jyut: "gou3 bit6 zoi3 cung4 fung4",
+        translation: "My manual translation",
+        note: "",
+        edited: true,
+        path: "MANUAL",
+      },
+    ],
+    vocab: [],
+  };
+  const generated = {
+    en: {
+      lines: [
+        {
+          chars: "銀幕上那對伴侶 幾經給愛情愚弄",
+          jyut: "ngan4 mok6 soeng6",
+          translation:
+            "On the silver screen, that pair of lovers, so often fooled by love.",
+          note: "",
+          confidence: 0.83,
+          lowConfidence: false,
+          path: "NMT",
+          model: "onnx-community/HY-MT1.5-1.8B-ONNX (q4)",
+          elapsedMs: 4200,
+          downloadedBytes: 1415000000,
+        },
+        {
+          chars: "告別再重逢 只有後悔沒有作用",
+          jyut: "gou3 bit6 zoi3 cung4 fung4",
+          translation: "Farewell, then meeting again — regret alone is useless.",
+          note: "",
+          confidence: 0.8,
+          lowConfidence: false,
+          path: "NMT",
+          model: "onnx-community/HY-MT1.5-1.8B-ONNX (q4)",
+        },
+      ],
+      vocab: [],
+    },
+  };
+
+  test("unchanged text: NMT line wins over stored rules, manual wins over NMT", () => {
+    const text = "銀幕上那對伴侶 幾經給愛情愚弄\n告別再重逢 只有後悔沒有作用";
+    const merged = mergeAnnotationsForSave({
+      text,
+      originalText: text,
+      current: { en: stored },
+      generated,
+    });
+    expect(merged.en?.lines[0]?.path).toBe("NMT");
+    expect(merged.en?.lines[0]?.translation).toContain("silver screen");
+    expect(merged.en?.lines[0]?.model).toContain("HY-MT1.5-1.8B-ONNX");
+    expect(merged.en?.lines[1]?.translation).toBe("My manual translation");
+  });
+});
