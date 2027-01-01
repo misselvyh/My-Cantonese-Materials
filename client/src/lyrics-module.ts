@@ -350,13 +350,15 @@ export function lyricsComplete(data: LyricsDisplayData | null): boolean {
   return ok >= data.lines.length / 2;
 }
 
-/* Show/hide toggles are icon-only (Lam, 2027-01-01): one SVG
- * pictogram per layer, same 24px grid and 1.7 stroke as the app
- * icon set in legacy.ts — character strokes (Chinese characters),
- * letter + sound arcs (jyutping pronunciation), languages
- * (translation), flashcards (vocabulary), note page (teacher's
- * note), overlapping sheets (copy). No emoji; the localized label
- * stays on aria-label + title. */
+/* Show/hide toggles carry a short explicit text label (Lam,
+ * 2027-01-01: icons alone were not understandable at first
+ * glance), with one SVG pictogram per layer as accompaniment —
+ * same 24px grid and 1.7 stroke as the app icon set in
+ * legacy.ts: character strokes (Chinese characters), letter +
+ * sound arcs (jyutping pronunciation), languages (translation),
+ * flashcards (vocabulary), note page (teacher's note),
+ * overlapping sheets (copy). No emoji; the localized label is
+ * visible text and stays on aria-label + title. */
 const LYRICS_ICON_PATHS: Record<keyof LyricsDisplayPrefs | "copy" | "check", string> = {
   lyricsChars:
     '<path d="M5 4.5h14M12 4.5V8M7.5 8h9v6.5h-9zM12 14.5V20M8 20h8"/>',
@@ -409,28 +411,39 @@ export function lyricsDisplayHTML(
        * grey dot (no words, aria-hidden) is the only signal;
        * the admin editor shows the flag and the value. */
       const low = !!line.lowConfidence;
-      return (
-        '<div class="lyrics-line">' +
-        (prefs.lyricsChars
-          ? '<div class="zh lyrics-chars">' +
+      /* A hidden layer is removed from the flow entirely (Lam,
+       * 2027-01-01): no visibility:hidden, no reserved height.
+       * A line whose every layer is hidden (or empty) is not
+       * rendered at all, so it cannot leave an empty gap in the
+       * lyrics grid. */
+      const parts: string[] = [];
+      if (prefs.lyricsChars && line.chars.trim()) {
+        parts.push(
+          '<div class="zh lyrics-chars">' +
             escHtml(line.chars) +
             (low
               ? ' <span class="lyrics-low-dot" aria-hidden="true"></span>'
               : "") +
-            "</div>"
-          : "") +
-        (prefs.lyricsJyut && line.jyut
-          ? '<div class="lyrics-jyut">' +
+            "</div>",
+        );
+      }
+      if (prefs.lyricsJyut && line.jyut) {
+        parts.push(
+          '<div class="lyrics-jyut">' +
             escHtml(supJyut(line.jyut)) +
-            "</div>"
-          : "") +
-        (prefs.lyricsTrans && line.translation
-          ? '<div class="lyrics-tr">' +
+            "</div>",
+        );
+      }
+      if (prefs.lyricsTrans && line.translation) {
+        parts.push(
+          '<div class="lyrics-tr">' +
             escHtml(line.translation) +
-            "</div>"
-          : "") +
-        (prefs.lyricsNotes && line.note
-          ? '<p class="tnote lyrics-tnote"><b>' +
+            "</div>",
+        );
+      }
+      if (prefs.lyricsNotes && line.note) {
+        parts.push(
+          '<p class="tnote lyrics-tnote"><b>' +
             escHtml(labels.teacherNote) +
             ":</b> " +
             (line.noteRegion && labels.showRegion
@@ -441,10 +454,11 @@ export function lyricsDisplayHTML(
                 "</span> "
               : "") +
             escHtml(line.note) +
-            "</p>"
-          : "") +
-        "</div>"
-      );
+            "</p>",
+        );
+      }
+      if (!parts.length) return "";
+      return '<div class="lyrics-line">' + parts.join("") + "</div>";
     })
     .join("");
 
@@ -482,7 +496,7 @@ export function lyricsDisplayHTML(
     toggles
       .map(
         ([key, label]) =>
-          '<button type="button" class="toggle lyrics-icon-btn" data-lyrics-pref="' +
+          '<button type="button" class="toggle lyrics-toggle-btn" data-lyrics-pref="' +
           key +
           '" aria-pressed="' +
           String(!!prefs[key]) +
@@ -492,16 +506,20 @@ export function lyricsDisplayHTML(
           escHtml(label) +
           '">' +
           lyricsIconSVG(key) +
-          "</button>",
+          '<span class="lyrics-toggle-label">' +
+          escHtml(label) +
+          "</span></button>",
       )
       .join("") +
-    '<button type="button" class="toggle lyrics-icon-btn lyrics-copy" data-lyrics-copy aria-label="' +
+    '<button type="button" class="toggle lyrics-toggle-btn lyrics-copy" data-lyrics-copy aria-label="' +
     escHtml(labels.copyLyrics) +
     '" title="' +
     escHtml(labels.copyLyrics) +
     '">' +
     lyricsIconSVG("copy") +
-    "</button></div>" +
+    '<span class="lyrics-toggle-label">' +
+    escHtml(labels.copyLyrics) +
+    "</span></button></div>" +
     (lyricsComplete(data)
       ? ""
       : '<p class="sub" role="status">' +
@@ -612,13 +630,17 @@ export function mountLyricsDisplay(
         lyricsCopyText(data, prefs, callbacks.header),
       ).then((ok) => {
         /* Visual confirmation on the icon itself (check mark,
-           highlighted) for a moment, on top of the host toast. */
+           highlighted) for a moment, on top of the host toast.
+           Only the pictogram swaps: the visible text label
+           stays put. */
         if (ok) {
           copyBtn.classList.add("is-copied");
-          copyBtn.innerHTML = lyricsIconSVG("check");
+          const icon = copyBtn.querySelector("svg");
+          if (icon) icon.outerHTML = lyricsIconSVG("check");
           window.setTimeout(() => {
             copyBtn.classList.remove("is-copied");
-            copyBtn.innerHTML = lyricsIconSVG("copy");
+            const check = copyBtn.querySelector("svg");
+            if (check) check.outerHTML = lyricsIconSVG("copy");
           }, 1600);
         }
         if (callbacks.onCopied) callbacks.onCopied(ok);

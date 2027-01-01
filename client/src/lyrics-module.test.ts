@@ -511,7 +511,7 @@ describe("characters toggle + copy button (Lam, 2027-01-01)", () => {
   });
 });
 
-describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
+describe("labelled show/hide toggles + hidden layers (Lam, 2027-01-01)", () => {
   const data = {
     exists: true,
     title: "愛是有限期",
@@ -525,7 +525,7 @@ describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
   };
   const theme = readFileSync(join(root, "client/src/theme.css"), "utf8");
 
-  test("every toggle + copy is an SVG icon, no visible text, label kept", () => {
+  test("every toggle + copy shows a short explicit text label, icon accompanying", () => {
     const html = lyricsDisplayHTML(
       data, { ...prefs, lyricsJyut: false }, labels);
     const row = html.slice(
@@ -533,14 +533,20 @@ describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
     const buttons = [...row.matchAll(/<button[^>]*>(.*?)<\/button>/g)];
     expect(buttons.length).toBe(6); // 5 layers + copy
     const icons = new Set<string>();
+    const visible: string[] = [];
     for (const [whole, inner] of buttons) {
-      expect(whole).toContain("lyrics-icon-btn");
+      expect(whole).toContain("lyrics-toggle-btn");
+      expect(whole).not.toContain("lyrics-icon-btn");
       expect(whole).toContain('aria-label="');
       expect(whole).toContain('title="');
       expect(inner).toContain("<svg");
       expect(inner).toContain('aria-hidden="true"');
-      // icon only: nothing but the svg inside the button
-      expect(inner!.replace(/<svg[\s\S]*?<\/svg>/, "").trim()).toBe("");
+      // visible text label next to the pictogram (icons alone
+      // were not understandable at first glance)
+      const label = /<span class="lyrics-toggle-label">([^<]+)<\/span>/
+        .exec(inner!)![1]!;
+      expect(label.trim().length).toBeGreaterThan(0);
+      visible.push(label);
       const icon = /data-lyrics-icon="([^"]+)"/.exec(inner!)![1]!;
       icons.add(icon);
     }
@@ -548,7 +554,11 @@ describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
       "copy", "lyricsChars", "lyricsJyut", "lyricsNotes",
       "lyricsTrans", "lyricsVocab",
     ]);
-    // localized labels survive as accessible names
+    expect(visible).toEqual([
+      "Chinese characters", "Jyutping", "Translation",
+      "Vocabulary", "Teacher&#39;s note", "Copy lyrics",
+    ]);
+    // localized labels also stay as accessible names
     expect(row).toContain('aria-label="Chinese characters"');
     expect(row).toContain('aria-label="Jyutping"');
     expect(row).toContain('aria-label="Translation"');
@@ -568,17 +578,69 @@ describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
       "Chinese characters", "Caractères chinois", "漢字",
       "Copy lyrics", "Copier les paroles", "複製歌詞",
       "Teacher's note", "Note du professeur", "老師筆記",
+      "Jyutping", "Translation", "Traduction", "翻譯",
+      "Vocabulary", "Vocabulaire", "詞彙",
     ]) expect(legacy).toContain(s);
   });
 
-  test("44px targets, clear active/inactive, copy check feedback", () => {
-    expect(theme).toContain(".lyrics-toggles .lyrics-icon-btn{flex:none;width:44px;height:44px;min-height:44px");
-    expect(theme).toContain('.lyrics-icon-btn[aria-pressed="true"]');
-    expect(theme).toContain('.lyrics-icon-btn[aria-pressed="false"] .lyrics-ic{opacity:.65}');
+  test("44px targets, wrap without overflow, clear active/inactive, copy check keeps label", () => {
+    expect(theme).toContain(".lyrics-toggles .lyrics-toggle-btn{flex:none;min-height:44px");
+    expect(theme).toContain('.lyrics-toggle-btn[aria-pressed="true"]');
+    expect(theme).toContain('.lyrics-toggle-btn[aria-pressed="false"] .lyrics-ic{opacity:.65}');
     expect(theme).toContain(".lyrics-copy.is-copied");
+    expect(theme).not.toContain("lyrics-icon-btn");
     expect(moduleSrc).toContain('copyBtn.classList.add("is-copied")');
     expect(moduleSrc).toContain('lyricsIconSVG("check")');
+    // copy feedback swaps only the pictogram, label stays
+    expect(moduleSrc).toContain('copyBtn.querySelector("svg")');
+    expect(moduleSrc).not.toContain("copyBtn.innerHTML");
     // same grid/stroke as the app icon set, no emoji in the row
     expect(moduleSrc).toContain('stroke-width="1.7"');
+  });
+
+  test("hidden layers occupy no space: not rendered, empty lines dropped", () => {
+    const multi = {
+      ...data,
+      lines: [
+        { chars: "愛你", jyut: "ngoi3 nei5", translation: "I love you",
+          note: "literary reading" },
+        { chars: "想你", jyut: "soeng2 nei5", translation: "I miss you",
+          note: "" },
+        { chars: "", jyut: "", translation: "", note: "" },
+      ],
+    };
+    const count = (html: string) =>
+      (html.match(/class="lyrics-line"/g) || []).length;
+    // all layers shown: blank source line leaves no empty row
+    const full = lyricsDisplayHTML(multi, prefs, labels);
+    expect(count(full)).toBe(2);
+    expect(full).not.toContain('<div class="lyrics-line"></div>');
+    // hiding jyutping + translation removes those nodes entirely
+    const noJyutTr = lyricsDisplayHTML(
+      multi, { ...prefs, lyricsJyut: false, lyricsTrans: false }, labels);
+    expect(noJyutTr).not.toContain("lyrics-jyut");
+    expect(noJyutTr).not.toContain("lyrics-tr");
+    expect(noJyutTr).not.toContain("visibility");
+    expect(count(noJyutTr)).toBe(2);
+    // hiding characters too: only the noted line remains, the
+    // other line is gone instead of an empty gap
+    const notesOnly = lyricsDisplayHTML(multi, {
+      ...prefs, lyricsChars: false, lyricsJyut: false,
+      lyricsTrans: false,
+    }, labels);
+    expect(count(notesOnly)).toBe(1);
+    expect(notesOnly).toContain("literary reading");
+    expect(notesOnly).not.toContain('<div class="lyrics-line"></div>');
+    // everything hidden: no line, no vocab block at all
+    const none = lyricsDisplayHTML(multi, {
+      lyricsChars: false, lyricsJyut: false, lyricsTrans: false,
+      lyricsVocab: false, lyricsNotes: false,
+    }, labels);
+    expect(count(none)).toBe(0);
+    expect(none).toContain('<div class="lyrics-lines"></div>');
+    expect(none).not.toContain("lyrics-vocab");
+    // CSS safeguard: empty line/block is display:none
+    expect(theme).toContain(
+      ".lyrics-line:empty,.lyrics-lines:empty{display:none}");
   });
 });
