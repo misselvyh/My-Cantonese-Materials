@@ -1,0 +1,5 @@
+# Local development secrets for `wrangler dev` (copy to .dev.vars).
+# Production: npx wrangler secret put AI_API_KEY
+# Optional: AI refinement (translations, Cantonese tool, admin parsing).
+# Without it the app runs on its offline features.
+AI_API_KEY=

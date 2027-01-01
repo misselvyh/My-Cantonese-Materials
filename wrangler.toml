@@ -1,0 +1,52 @@
+# My Cantonese Materials — Cloudflare Workers + D1
+# Deploy: npm install && npm run setup   (creates D1, migrates, deploys)
+# See README-DEPLOY.md for the full procedure and options.
+name = "my-cantonese-materials"
+main = "cloudflare/worker/index.ts"
+compatibility_date = "2025-09-01"
+
+# Static client (Vite build in dist/). The Worker runs first so that
+# /api/* is handled by cloudflare/worker/index.ts; everything else is served as
+# a static asset, with SPA fallback to index.html.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+# D1 database (accounts, progress, catalogue, lyrics, messages, duels).
+# `npm run setup` creates it and fills in database_id automatically.
+# Manual alternative:
+#   npx wrangler d1 create my-cantonese-materials
+#   -> paste the printed database_id below, then:
+#   npx wrangler d1 migrations apply DB --remote
+[[d1_databases]]
+binding = "DB"
+database_name = "my-cantonese-materials"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "cloudflare/migrations"
+
+# Optional AI refinement (lesson/sentence translation, Cantonese tool,
+# admin paste parsing). Either set an OpenAI-compatible secret:
+#   npx wrangler secret put AI_API_KEY
+# and adjust AI_MODEL / AI_BASE_URL below (OpenAI, Mistral, Groq…),
+# or enable Workers AI by uncommenting the [ai] block and setting
+# AI_MODEL to a @cf/… model. Without AI, the app still works: offline
+# tools + bundled translations, honest "not available" states.
+[vars]
+AI_BASE_URL = "https://api.openai.com/v1"
+AI_MODEL = "gpt-4o-mini"
+
+# [ai]
+# binding = "AI"
+
+# Optional R2 bucket for generated-voice audio. Without it, audio is
+# stored in D1 (blob_store table) — Workers + D1 only. With R2:
+#   npx wrangler r2 bucket create my-cantonese-materials-blobs
+# then uncomment:
+# [[r2_buckets]]
+# binding = "BLOBS"
+# bucket_name = "my-cantonese-materials-blobs"
+
+[observability]
+enabled = true

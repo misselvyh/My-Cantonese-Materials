@@ -1,38 +1,15 @@
-# Dépendances et builds
 node_modules/
-.bun-cache/
 dist/
-client/dist/
-server/dist/
-.space-build/
-.space-build-cloudflare/
-.space-build-cvm/
-*.tsbuildinfo
-client/.tsbuildinfo.*
-server/.tsbuildinfo.*
-
-# Base de données de production : comptes, progression, messages.
-# Ne jamais committer.
-app.db
-app.db-shm
-app.db-wal
-*.db
-*.db-shm
-*.db-wal
-blobs/
-
-# Runtime Muse / audits locaux
-.harness/
-audits/
-.xmds-icon
-
-# Secrets et configuration locale
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .env
 .env.*
 !.env.example
-*.pem
-*.key
-
-# Système
+*.tsbuildinfo
 .DS_Store
-Thumbs.db
+# Never commit a database dump or user data.
+*.db
+*.sqlite
+*.sqlite3

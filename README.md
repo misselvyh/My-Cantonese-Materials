@@ -1,62 +1,170 @@
-# My Cantonese Materials
+# My Cantonese Materials — déploiement Cloudflare Workers + D1
 
-Application d'apprentissage du cantonais de Lam — leçons, vocabulaire,
-jeux, musique (paroles Cantopop annotées), outils hors ligne
-(jyutping, traduction), comptes apprenants et administration.
+Version **prête à déployer** de l'app, sans le SDK privé Muse
+(`@hatch/space-sdk`, non publié sur npm). Le code applicatif
+(`client/src/`, `server/src/`) est **strictement identique** à la
+version Muse : seul le runtime est remplacé par un adaptateur local
+dans `cloudflare/`.
 
-Interface en anglais par défaut, traduite en français et en chinois
-traditionnel (contenu inclus). Thème pastel doux et thème sobre
-clair/nuit.
+## Déploiement en une commande
 
-## Contenu du dépôt
+Prérequis : Node.js ≥ 20 et un compte Cloudflare (gratuit suffit).
 
-| Dossier / fichier | Rôle |
+```bash
+npm install
+npm run setup
+```
+
+`npm run setup` fait tout, dans l'ordre :
+
+1. vérifie la connexion Wrangler (ouvre le login Cloudflare si besoin) ;
+2. crée la base **D1** `my-cantonese-materials` (ou réutilise
+   l'existante) et écrit son `database_id` dans `wrangler.toml` ;
+3. applique les migrations D1 (`cloudflare/migrations/`) en remote ;
+4. build le client (`vite build` → `dist/`) ;
+5. déploie le Worker et affiche l'URL `*.workers.dev`.
+
+Relancer `npm run setup` est sans danger (base et migrations
+idempotentes, nouveau déploiement). Pour les déploiements suivants :
+`npm run deploy` (build + `wrangler deploy`).
+
+### Première connexion admin
+
+Onglet **Profile** → username `admin`, mot de passe par défaut
+`admin`, **plus le code de première configuration** qui t'a été émis
+dans Muse (requis tant que le mot de passe par défaut est actif).
+Le changement de mot de passe est forcé à la première connexion ;
+ensuite l'interface Admin s'ouvre. Le même code + mot de passe
+`admin` sert aussi de récupération si le mot de passe admin est
+oublié (retour au défaut + changement forcé).
+
+### Migrer tes données depuis Muse
+
+Dans l'app Muse : **Admin → Export backup** (JSON). Dans la version
+Cloudflare, connectée en admin : **Admin → Import backup**. Sont
+transférés : leçons/catalogue, vocabulaire, playlist, paroles,
+comptes utilisateurs et progression. Ne sont pas transférés (ils se
+régénèrent) : le cache audio des voix générées et les caches de
+traduction. Les identifiants voix Azure/AWS se re-saisissent dans
+l'admin Cloudflare.
+
+## Comment le SDK privé est contourné
+
+`package.json` déclare une dépendance locale du même nom :
+
+```json
+"@hatch/space-sdk": "file:./cloudflare/space-sdk-shim"
+```
+
+Le shim (`cloudflare/space-sdk-shim/`) implémente uniquement ce que
+l'app importe, et `cloudflare/worker/index.ts` fournit le runtime :
+
+| Muse (`@hatch/space-sdk`) | Cloudflare (ce dépôt) |
 |---|---|
-| `client/src/` | Interface React + logique applicative (`legacy.ts`), données du cours (41 leçons, vocabulaire, playlist), modules hors ligne (jyutping, dictionnaire, NMT), tests |
-| `client/src/assets/` | Illustrations (leçons, vocabulaire, avatars), audios des leçons, runtime WASM du modèle NMT |
-| `client/index.html` | Page hôte |
-| `server/src/` | Actions serveur typées (`actions.ts`) et schéma de base de données (`schema.ts`) |
-| `drizzle/` | Migrations SQL de la base (SQLite) |
-| `eval/` | Harnais d'évaluation de la traduction hors ligne des paroles |
-| `space.json` | Métadonnées de l'espace Muse |
-| `DATA-PLAN.md` | Historique de conception et provenance des données |
+| `defineAction` + dispatch typé | shim identité + `POST /api/actions` dans le Worker, validation zod requête/réponse |
+| `ctx.db` (SQLite) | **D1** via `drizzle-orm/d1`, même schéma (`server/src/schema.ts`) |
+| migrations `drizzle/` (29 étapes) | `cloudflare/migrations/0001_init.sql` : état final consolidé |
+| `ctx.blobs` (audio voix générées) | table D1 `blob_store` par défaut (Workers + D1 seuls), ou bucket **R2** si le binding `BLOBS` est activé dans `wrangler.toml` ; servi par `GET /api/blobs/*` |
+| `ctx.inference.complete` (IA Muse) | optionnel : API compatible OpenAI (`AI_API_KEY` secret + `AI_MODEL`/`AI_BASE_URL`) ou **Workers AI** (binding `[ai]`) ; sans IA, les replis hors ligne existants prennent le relais |
+| `ctx.viewer` (identité Muse vérifiée) | `null` : invités = progression sur l'appareil ; comptes connectés = progression serveur + admin, comme dans Muse |
+| bundling client SDK | **Vite** (`vite.config.ts`) ; les attributs d'import Bun `with {type:"text"/"file"}` sont réécrits en `?raw`/`?url` au build |
+| `createActionClient`, `spaceQueryClient`, `SafeAreaTopScrim` | shim client (RPC `fetch`, React Query, safe-area CSS) |
 
-## Ce qui n'est pas dans le dépôt
+Toutes les autres dépendances sont les versions publiques exactes
+déjà utilisées (React 19, TanStack Query, Drizzle, Zod,
+`to-jyutping`, `cc-cedict`, `onnxruntime-web`,
+`@huggingface/tokenizers`) ; s'y ajoutent en dev : Vite,
+`@vitejs/plugin-react`, Wrangler, TypeScript.
 
-Volontairement exclus (voir `.gitignore`) :
+## Options
 
-- `app.db` et ses journaux : base de données de production — comptes,
-  progression, messages de contact, paroles saisies. **Ne jamais la
-  committer.**
-- `node_modules/`, `dist/`, `.space-build*/`, `audits/`, `.harness/` :
-  artefacts de build et d'audit, régénérés.
-- Aucun secret, clé d'API ni mot de passe n'est présent dans le code
-  source : les identifiants éventuels vivent dans la base / la
-  configuration du runtime, pas dans le dépôt.
+### IA (traductions, outil cantonais, parsing admin)
 
-## Dépendances et build
+Sans configuration, l'app fonctionne avec ses outils hors ligne et
+traductions intégrées ; seuls les raffinements en ligne répondent
+« non disponible ». Pour les activer, au choix :
 
-Gestionnaire de paquets : **Bun** (`bun install`, puis les scripts de
-`package.json` : `build`, `typecheck`).
+```bash
+npx wrangler secret put AI_API_KEY   # clé OpenAI / Mistral / Groq…
+```
 
-⚠️ Cette application est un **espace Muse** : elle dépend de
-`@hatch/space-sdk` (runtime Muse : actions typées, base de données,
-blobs, bundling client via `client/build.mjs`). Ce SDK n'est pas publié
-sur npm public ; hors de Muse, `bun install` échouera sur cette seule
-dépendance tant qu'elle n'est pas remplacée par un tarball local du SDK
-ou par un adaptateur. Toutes les autres dépendances sont des versions
-exactes du registre npm (React 19, TanStack Query, Drizzle ORM, Zod,
-Tailwind CSS 4, `to-jyutping`, `cc-cedict`, `onnxruntime-web`,
-`@huggingface/tokenizers`…).
+puis ajuster `AI_MODEL` / `AI_BASE_URL` dans `[vars]` de
+`wrangler.toml` (défaut : `gpt-4o-mini` sur l'API OpenAI), ou
+décommenter le bloc `[ai]` (Workers AI) et mettre `AI_MODEL` sur un
+modèle `@cf/…`. Note coût : les traductions de leçons/contenu
+intégrées peuvent être déclenchées par des visiteurs (bornées au
+catalogue intégré, puis mises en cache dans D1 pour tout le monde) ;
+l'outil cantonais et le parsing admin restent réservés aux comptes
+connectés/admin, comme dans Muse.
 
-Le modèle de traduction NMT HY-MT1.5-1.8B (ONNX) n'est pas inclus :
-il se télécharge à la demande depuis l'admin (~1,4 Go, désactivé par
-défaut). Seul le runtime WASM d'ONNX Runtime Web est versionné dans
-`client/src/assets/nmt/`.
+### Voix générées (Azure / AWS Polly)
 
-## Données et droits
+Inchangé : configuration dans l'admin de l'app. L'audio synthétisé
+est mis en cache (D1 par défaut, R2 en option — voir
+`wrangler.toml`). Sans fournisseur configuré, la voix de l'appareil
+est utilisée, comme dans Muse.
 
-Le contenu pédagogique (leçons, vocabulaire, illustrations, audios)
-est celui de « My Cantonese Materials / by Lam ». Les paroles de
-chansons saisies par l'administratrice vivent dans la base de données,
-pas dans ce dépôt. Dépôt privé recommandé.
+### Domaine personnalisé
+
+Dashboard Cloudflare → Workers & Pages → `my-cantonese-materials` →
+Settings → Domains & Routes → Add custom domain (le domaine doit
+être sur Cloudflare), ou ajouter dans `wrangler.toml` :
+
+```toml
+routes = [{ pattern = "cantonais.example.com", custom_domain = true }]
+```
+
+### Déploiement automatique depuis GitHub
+
+Le workflow `.github/workflows/deploy.yml` est inclus : à chaque
+push sur `main`, build + migrations D1 + déploiement. Prérequis :
+avoir lancé `npm run setup` une fois et commité le `database_id`
+rempli dans `wrangler.toml`, et ajouter les secrets GitHub
+`CLOUDFLARE_API_TOKEN` (permissions Workers + D1) et
+`CLOUDFLARE_ACCOUNT_ID`.
+
+### Développement local
+
+```bash
+npm run db:migrate:local   # D1 locale (miniflare)
+npm run dev                # build + wrangler dev (client + API + D1 locale)
+```
+
+`AI_API_KEY` local : copier `.dev.vars.example` en `.dev.vars`.
+
+## Limites connues (honnêtes)
+
+- **Pas d'identité Muse** : la progression « automatique » liée au
+  compte Muse n'existe pas ici — invité = appareil, compte = serveur.
+  Le reset admin « par la propriétaire dans son Muse » est remplacé
+  par la récupération par code de configuration (voir ci-dessus).
+- **IA non incluse** : à brancher via `AI_API_KEY` ou Workers AI
+  (ci-dessus). Aucun appel IA n'est simulé.
+- **Audio en D1** : chaque audio généré doit tenir dans une ligne D1
+  (garde à 1,5 Mo, largement au-dessus d'une phrase) ; pour un gros
+  cache audio, activer R2.
+- **NMT local** (HY-MT1.5, téléchargé au clic dans l'admin) :
+  inchangé, il tourne dans le navigateur ; les en-têtes
+  COOP/COEP nécessaires au multithread WASM ne sont pas activés par
+  défaut (ils peuvent gêner les embeds YouTube) — à ajouter dans
+  `cloudflare/public/_headers` si tu valides le modèle sur ton
+  appareil.
+- Le modèle de données, les comptes, messages, duels, paroles et
+  l'admin sont ceux de l'app Muse, sans perte fonctionnelle.
+
+## Arborescence
+
+```
+client/src/            interface + données du cours (identique à Muse)
+server/src/            actions + schéma (identique à Muse)
+cloudflare/
+  worker/index.ts      Worker : /api/actions, /api/blobs, assets
+  space-sdk-shim/      remplacement local de @hatch/space-sdk
+  migrations/          schéma D1 initial consolidé
+  public/_headers      cache des assets hashés
+  scripts/setup.mjs    npm run setup
+wrangler.toml          Worker + D1 (+ options AI / R2)
+vite.config.ts         build client
+package.json           dépendances publiques + shim local
+.github/workflows/     déploiement auto GitHub → Cloudflare
+```
