@@ -87,16 +87,23 @@ export interface AppServices {
   requestPasswordReset: (args: any) => Promise<{ ok: boolean; ownerReset: boolean; adminAccount: boolean }>;
   resetPasswordWithCode: (args: any) => Promise<any>;
   resetAdminPasswordByOwner: (newPassword: string) => Promise<any>;
+  generateAdminRecoveryCode: () => Promise<{ code: string; expiresAt: string }>;
   adminListProfiles: () => Promise<any>;
   adminDeleteProfile: (profileId: string) => Promise<any>;
   adminSetProfileAdmin: (profileId: string, isAdmin: boolean) => Promise<any>;
   adminIssueResetCode: (profileId: string) => Promise<any>;
   adminSaveEmail: (email: string) => Promise<any>;
+  adminSaveEmailConfig: (config: any) => Promise<any>;
+  adminTestEmail: (to: string) => Promise<any>;
   adminDismissResetRequest: (requestId: string) => Promise<any>;
   sendContactMessage: (args: { subject: string; message: string; challengeId: string; challengeAnswer: string }) => Promise<any>;
   adminListContactMessages: () => Promise<any>;
   adminUpdateContactMessage: (messageId: string, action: "read" | "unread" | "delete") => Promise<any>;
   listDuels: () => Promise<any>;
+  randomDuelOpponent: (excludeId: string) => Promise<any>;
+  sendFriendRequest: (identifier: string) => Promise<any>;
+  respondFriendRequest: (friendshipId: string, accept: boolean) => Promise<any>;
+  removeFriend: (friendshipId: string) => Promise<any>;
   createDuel: (opponentId: string) => Promise<any>;
   submitDuelScore: (duelId: string, score: number, timeMs: number) => Promise<any>;
   cancelDuel: (duelId: string) => Promise<any>;
@@ -185,7 +192,7 @@ var culturalNotes = Array.isArray(session.culturalNotes) ? session.culturalNotes
 Object.assign(I18N.en, {
   adminTabPackages: "Packages & notes",
   packagesTitle: "Installed packages & offline modules",
-  packagesSub: "Every language package and offline module installed in the app, with its version and coverage. Enable or disable each one and tune its options; the settings apply to everyone (lyrics annotation, Tools dictionaries, teacher notes) and take effect immediately. Translation itself never uses the network.",
+  packagesSub: "Installed packages and offline modules.",
   packageInstalled: "installed", packageNotInstalled: "not installed",
   packageEnabled: "Enabled", packageDisabled: "Disabled",
   packageVersion: "Version", packageSave: "Save package settings",
@@ -231,7 +238,7 @@ Object.assign(I18N.en, {
   regionTypicalBoth: "Canton & Hong Kong",
   regionCounterpart: "Counterpart: {x}",
   culturalNotesTitle: "Cultural notes — Canton / Hong Kong",
-  culturalNotesSub: "Add your own cultural notes for Canton (Guangzhou), Hong Kong, or both. They appear in the lesson teacher's notes, attached to one lesson or globally. Write in the language you choose; the note is shown as written.",
+  culturalNotesSub: "Your Canton / Hong Kong notes, shown in lessons.",
   culturalNoteAdd: "Add a cultural note", culturalNoteEdit: "Edit cultural note",
   culturalNoteTitle: "Title", culturalNoteText: "Note",
   culturalNoteRegion: "Region", culturalNoteLesson: "Lesson",
@@ -255,7 +262,7 @@ Object.assign(I18N.en, {
 Object.assign(I18N.fr, {
   adminTabPackages: "Packages & notes",
   packagesTitle: "Packages installés & modules hors ligne",
-  packagesSub: "Chaque package de langue et module hors ligne installé dans l'app, avec sa version et sa couverture. Active ou désactive chacun et règle ses options ; les réglages s'appliquent à tout le monde (annotation des paroles, dictionnaires des Outils, notes du professeur) et prennent effet immédiatement. La traduction elle-même n'utilise jamais le réseau.",
+  packagesSub: "Packages et modules hors ligne installés.",
   packageInstalled: "installé", packageNotInstalled: "non installé",
   packageEnabled: "Activé", packageDisabled: "Désactivé",
   packageVersion: "Version", packageSave: "Enregistrer les réglages des packages",
@@ -301,7 +308,7 @@ Object.assign(I18N.fr, {
   regionTypicalBoth: "Canton & Hong Kong",
   regionCounterpart: "Équivalent : {x}",
   culturalNotesTitle: "Notes culturelles — Canton / Hong Kong",
-  culturalNotesSub: "Ajoute tes propres notes culturelles pour Canton (Guangzhou), Hong Kong, ou les deux. Elles apparaissent dans les notes du professeur des leçons, attachées à une leçon ou globalement. Écris dans la langue choisie ; la note s'affiche telle quelle.",
+  culturalNotesSub: "Tes notes Canton / Hong Kong, affichées dans les leçons.",
   culturalNoteAdd: "Ajouter une note culturelle", culturalNoteEdit: "Modifier la note culturelle",
   culturalNoteTitle: "Titre", culturalNoteText: "Note",
   culturalNoteRegion: "Région", culturalNoteLesson: "Leçon",
@@ -325,7 +332,7 @@ Object.assign(I18N.fr, {
 Object.assign(I18N.zh, {
   adminTabPackages: "套件與筆記",
   packagesTitle: "已安裝套件與離線模組",
-  packagesSub: "app 入面每個已安裝嘅語言套件同離線模組，連版本同覆蓋範圍。逐個啟用／停用同調校選項；設定會即刻套用到所有人（歌詞標註、工具字典、老師筆記）。翻譯本身永遠唔用網絡。",
+  packagesSub: "已安裝嘅 packages 同離線模組。",
   packageInstalled: "已安裝", packageNotInstalled: "未安裝",
   packageEnabled: "已啟用", packageDisabled: "已停用",
   packageVersion: "版本", packageSave: "儲存套件設定",
@@ -371,7 +378,7 @@ Object.assign(I18N.zh, {
   regionTypicalBoth: "廣州與香港",
   regionCounterpart: "對應講法：{x}",
   culturalNotesTitle: "文化筆記——廣州／香港",
-  culturalNotesSub: "加入你自己嘅廣州、香港或者兩地文化筆記。佢哋會出現喺課文老師筆記入面，可以跟一課或者全域顯示。用你揀嘅語言寫；筆記會原樣顯示。",
+  culturalNotesSub: "你嘅廣州／香港筆記，會喺課文顯示。",
   culturalNoteAdd: "加入文化筆記", culturalNoteEdit: "修改文化筆記",
   culturalNoteTitle: "標題", culturalNoteText: "筆記",
   culturalNoteRegion: "地區", culturalNoteLesson: "課",
@@ -419,13 +426,13 @@ Object.assign(I18N.zh, {
 
 /* Translation memory + HY-MT NMT (Lam, decision changed 2026-12-31). */
 Object.assign(I18N.en, {
-  packageNmtNote: "Pipeline: translation memory → NMT → improved rules → dictionary fallback. The translation memory (course vocabulary + 41 translated lessons + bundled lyrics) is consulted first and needs no download. Single neural model: onnx-community/HY-MT1.5-1.8B-ONNX q4 (OPUS-MT pivot abandoned). The runtime is installed (onnxruntime-web 1.31.1 + @huggingface/tokenizers, Web Worker, WebGPU or WASM); the ≈1.4 GB model downloads only when you click below, is cached on this device only (never automatically — phones and the shared link are unaffected), with a 10 s per-line timeout falling back to the improved rules. Until the model is downloaded here and really runs, no line is ever presented as neural-model output.",
+  packageNmtNote: "Translation memory first, then the neural model if downloaded.",
   pathTranslationMemory: "translation memory (course corpus)",
   pkgTranslationMemory: "Translation memory (course corpus)",
   pkgTranslationMemoryDesc: "1,712 vocabulary entries + 41 translated lessons + bundled lyrics in EN/FR/中文, consulted before NMT and rules. No download, no network.",
   tmSegments: "{n} segments indexed ({v} vocabulary · {s} lesson sentences · {l} lyrics lines)",
   pkgNmt: "HY-MT1.5-1.8B NMT runtime (desktop-first)",
-  pkgNmtDesc: "onnxruntime-web 1.31.1 + @huggingface/tokenizers installed; HY-MT1.5-1.8B-ONNX q4 model click-download (≈1.4 GB), browser cache, Web Worker, WebGPU or WASM. Disabled by default until evaluation proves it does not regress.",
+  pkgNmtDesc: "HY-MT1.5-1.8B-ONNX q4, click-download (≈1.4 GB).",
   nmtStateNotInstalled: "not installed", nmtStateDownloading: "downloading…",
   nmtStateInstalled: "installed", nmtStateError: "error", nmtStateUnavailable: "unavailable",
   nmtDownload: "Download model", nmtDelete: "Delete from this device",
@@ -433,7 +440,7 @@ Object.assign(I18N.en, {
   nmtApproxSize: "≈ {size} (q4), cached on this device only",
   nmtTimeout: "Per-line timeout (ms) — then improved rules",
   nmtConfidenceThreshold: "NMT confidence threshold (mean log-prob/token) — below: low confidence",
-  nmtRuntimeMissing: "Runtime installed (onnxruntime-web 1.31.1 + @huggingface/tokenizers, Web Worker). The model itself is not bundled: download it below (≈1.4 GB, this device only). No neural-model output until it really runs here.",
+  nmtRuntimeMissing: "Model not downloaded yet.",
   nmtWebgpuYes: "WebGPU is available on this device — NMT inference will use it.",
   nmtWebgpuNo: "WebGPU is not available on this device — NMT inference will use WASM with the per-line timeout below.",
   provenanceTitle: "Provenance",
@@ -444,13 +451,13 @@ Object.assign(I18N.en, {
   lyricsEditorClose: "Close lyrics editor",
 });
 Object.assign(I18N.fr, {
-  packageNmtNote: "Pipeline : translation memory → NMT → règles améliorées → fallback dictionnaire. La translation memory (vocabulaire du cours + 41 leçons traduites + paroles intégrées) est consultée en premier et ne demande aucun téléchargement. Modèle neuronal unique : onnx-community/HY-MT1.5-1.8B-ONNX q4 (pivot OPUS-MT abandonné). Le runtime est installé (onnxruntime-web 1.31.1 + @huggingface/tokenizers, Web Worker, WebGPU ou WASM) ; le modèle d'environ 1,4 Go ne se télécharge qu'au clic ci-dessous, en cache sur cet appareil seulement (jamais automatiquement — téléphones et lien partagé épargnés), avec un timeout de 10 s par ligne retombant sur les règles améliorées. Tant que le modèle n'est pas téléchargé ici et ne tourne pas vraiment, aucune ligne n'est présentée comme sortie du modèle neuronal.",
+  packageNmtNote: "Translation memory d'abord, puis le modèle neuronal s'il est téléchargé.",
   pathTranslationMemory: "translation memory (corpus du cours)",
   pkgTranslationMemory: "Translation memory (corpus du cours)",
   pkgTranslationMemoryDesc: "1 712 entrées de vocabulaire + 41 leçons traduites + paroles intégrées en EN/FR/中文, consultée avant le NMT et les règles. Aucun téléchargement, aucun réseau.",
   tmSegments: "{n} segments indexés ({v} vocabulaire · {s} phrases de leçons · {l} lignes de paroles)",
   pkgNmt: "Runtime NMT HY-MT1.5-1.8B (desktop d'abord)",
-  pkgNmtDesc: "onnxruntime-web 1.31.1 + @huggingface/tokenizers installés ; modèle HY-MT1.5-1.8B-ONNX q4 au clic (≈1,4 Go), cache navigateur, Web Worker, WebGPU ou WASM. Désactivé par défaut tant que l'évaluation ne prouve pas l'absence de régression.",
+  pkgNmtDesc: "HY-MT1.5-1.8B-ONNX q4, téléchargement au clic (≈1,4 Go).",
   nmtStateNotInstalled: "non installé", nmtStateDownloading: "téléchargement…",
   nmtStateInstalled: "installé", nmtStateError: "erreur", nmtStateUnavailable: "indisponible",
   nmtDownload: "Télécharger le modèle", nmtDelete: "Supprimer de cet appareil",
@@ -458,7 +465,7 @@ Object.assign(I18N.fr, {
   nmtApproxSize: "≈ {size} (q4), en cache sur cet appareil seulement",
   nmtTimeout: "Timeout par ligne (ms) — ensuite règles améliorées",
   nmtConfidenceThreshold: "Seuil de confiance NMT (log-prob moyenne/token) — en dessous : confiance faible",
-  nmtRuntimeMissing: "Runtime installé (onnxruntime-web 1.31.1 + @huggingface/tokenizers, Web Worker). Le modèle n'est pas intégré : télécharge-le ci-dessous (≈1,4 Go, cet appareil seulement). Aucune sortie du modèle neuronal tant qu'il ne tourne pas vraiment ici.",
+  nmtRuntimeMissing: "Modèle pas encore téléchargé.",
   nmtWebgpuYes: "WebGPU est disponible sur cet appareil — l'inférence NMT l'utilisera.",
   nmtWebgpuNo: "WebGPU n'est pas disponible sur cet appareil — l'inférence NMT utilisera WASM avec le timeout par ligne ci-dessous.",
   provenanceTitle: "Provenance",
@@ -469,13 +476,13 @@ Object.assign(I18N.fr, {
   lyricsEditorClose: "Fermer l'éditeur de paroles",
 });
 Object.assign(I18N.zh, {
-  packageNmtNote: "流程：翻譯記憶 → NMT → 改良規則 → 字典 fallback。翻譯記憶（課程詞彙＋41 課已翻譯課文＋內置歌詞）最先查，唔使下載。單一神經模型：onnx-community/HY-MT1.5-1.8B-ONNX q4（已放棄 OPUS-MT pivot）。Runtime 已安裝（onnxruntime-web 1.31.1 + @huggingface/tokenizers、Web Worker、WebGPU 或 WASM）；約 1.4 GB 模型只會喺你㩒下面個掣嗰陣下載，快取喺呢部裝置（永遠唔會自動下載，手機同分享連結唔受影響），每行 10 秒超時就跌返去改良規則。模型未喺呢度下載同真係運行之前，冇一行會當係神經模型輸出。",
+  packageNmtNote: "先查翻譯記憶，之後先用已下載嘅神經模型。",
   pathTranslationMemory: "翻譯記憶（課程語料）",
   pkgTranslationMemory: "翻譯記憶（課程語料）",
   pkgTranslationMemoryDesc: "1,712 個詞彙＋41 課已翻譯課文＋內置歌詞（EN/FR/中文），喺 NMT 同規則之前查。唔使下載，唔用網絡。",
   tmSegments: "已索引 {n} 個片段（{v} 詞彙 · {s} 課文句子 · {l} 歌詞行）",
   pkgNmt: "HY-MT1.5-1.8B NMT runtime（桌面優先）",
-  pkgNmtDesc: "onnxruntime-web 1.31.1 + @huggingface/tokenizers 已安裝；HY-MT1.5-1.8B-ONNX q4 模型㩒掣下載（約 1.4 GB）、瀏覽器快取、Web Worker、WebGPU 或 WASM。預設停用，等評估證明唔會退步先啟用。",
+  pkgNmtDesc: "HY-MT1.5-1.8B-ONNX q4，按一下下載（約 1.4 GB）。",
   nmtStateNotInstalled: "未安裝", nmtStateDownloading: "下載緊…",
   nmtStateInstalled: "已安裝", nmtStateError: "錯誤", nmtStateUnavailable: "不可用",
   nmtDownload: "下載模型", nmtDelete: "喺呢部裝置刪除",
@@ -483,7 +490,7 @@ Object.assign(I18N.zh, {
   nmtApproxSize: "約 {size}（q4），只快取喺呢部裝置",
   nmtTimeout: "每行超時（毫秒）——之後用改良規則",
   nmtConfidenceThreshold: "NMT 信心門檻（每 token 平均 log-prob）——低過就信心低",
-  nmtRuntimeMissing: "Runtime 已安裝（onnxruntime-web 1.31.1 + @huggingface/tokenizers、Web Worker）。模型本身冇內置：喺下面下載（約 1.4 GB，只限呢部裝置）。未真係運行之前，冇神經模型輸出。",
+  nmtRuntimeMissing: "模型未下載。",
   nmtWebgpuYes: "呢部裝置有 WebGPU——NMT 推論會用佢。",
   nmtWebgpuNo: "呢部裝置冇 WebGPU——NMT 推論會用 WASM，連下面嘅每行超時。",
   provenanceTitle: "來源",
@@ -496,7 +503,7 @@ Object.assign(I18N.zh, {
 
 // Labels for the new saved-progress features, in the app's three languages.
 Object.assign(I18N.en, { bestScore: "Best", savedNote: "", resetProgress: "Reset my progress", resetDone: "Progress reset.", resetConfirm: "Erase progress, XP and lists? Tap again to confirm.",
-  gamesSub: "Short games built from the real vocabulary, dialogues and grammar notes of the books. Earn XP, build combos, and pick your level by book, volume or lesson.",
+  gamesSub: "",
   vocabGamesTitle: "Vocabulary games", vocabGamesSub: "Words from the books: meanings, jyutping and listening.",
   grammarGamesTitle: "Grammar games 文法遊戲", grammarGamesSub: "Particles, classifiers, aspect markers and sentence patterns — straight from the lesson dialogues, with a teacher's note explaining every mistake.",
   lessonLevel: "Lesson", allLessons: "All lessons",
@@ -519,7 +526,7 @@ Object.assign(I18N.en, { bestScore: "Best", savedNote: "", resetProgress: "Reset
   correctOrder: "The sentence was:", yourSentence: "Your sentence", tapTiles: "Tap tiles to build it…",
   exampleLabel: "Example from the lessons:" });
 Object.assign(I18N.fr, { bestScore: "Record", savedNote: "", resetProgress: "Réinitialiser ma progression", resetDone: "Progression réinitialisée.", resetConfirm: "Effacer progression, XP et listes ? Touche encore pour confirmer.",
-  gamesSub: "Des jeux courts construits à partir du vrai vocabulaire, des dialogues et des notes de grammaire des livres. Gagne des XP, enchaîne les combos, choisis ton niveau par livre, volume ou leçon.",
+  gamesSub: "",
   vocabGamesTitle: "Jeux de vocabulaire", vocabGamesSub: "Les mots des livres : sens, jyutping et écoute.",
   grammarGamesTitle: "Jeux de grammaire 文法遊戲", grammarGamesSub: "Particules, classificateurs, marqueurs d'aspect et motifs de phrases — directement tirés des dialogues des leçons, avec une note du professeur qui explique chaque erreur.",
   lessonLevel: "Leçon", allLessons: "Toutes les leçons",
@@ -542,7 +549,7 @@ Object.assign(I18N.fr, { bestScore: "Record", savedNote: "", resetProgress: "Ré
   correctOrder: "La phrase était :", yourSentence: "Ta phrase", tapTiles: "Touche les tuiles pour la construire…",
   exampleLabel: "Exemple tiré des leçons :" });
 Object.assign(I18N.zh, { bestScore: "最佳", savedNote: "", resetProgress: "重設我的進度", resetDone: "進度已重設。", resetConfirm: "清除進度、經驗值同清單？再撳一次確認。",
-  gamesSub: "用書入面真實詞彙、對話同文法筆記整嘅小遊戲。賺經驗值、連擊加分，仲可以按書、冊或者課揀程度。",
+  gamesSub: "",
   vocabGamesTitle: "詞彙遊戲", vocabGamesSub: "書入面嘅詞語：意思、粵拼同聆聽。",
   grammarGamesTitle: "文法遊戲", grammarGamesSub: "助詞、量詞、體標記同句式——全部嚟自課文對話，答錯嗰陣，老師筆記會解釋點解。",
   lessonLevel: "課", allLessons: "全部課",
@@ -594,7 +601,7 @@ Object.assign(I18N.en, { showTrans: "Translation", showLineTrans: "Show translat
   toolJyutUnknown: "{n} character(s) not in the preloaded dictionary",
   toolJyutAi: "Complete with AI (online)", toolCopy: "Copy", toolCopied: "Copied!",
   toolTrTitle: "Cantonese → translation",
-  toolTrSub: "Paste Cantonese (characters and/or jyutping) and choose the target language. Offline, known sentences use their preloaded translation and everything else is translated word by word from the preloaded dictionaries (course vocabulary, then the complete CC-CEDICT dictionary), with a breakdown.",
+  toolTrSub: "Paste Cantonese, choose the target language. Works offline.",
   toolTrPh: "唔該，我想買飛去香港。",
   toolTrLang: "Translate into", toolTrBtn: "Translate offline", toolTrAi: "Refine with AI (online)",
   toolWorking: "Working…", toolFailed: "AI unavailable right now — the offline result above still stands.",
@@ -636,7 +643,7 @@ Object.assign(I18N.fr, { showTrans: "Traduction", showLineTrans: "Afficher la tr
   toolJyutUnknown: "{n} caractère(s) hors dictionnaire préchargé",
   toolJyutAi: "Compléter avec l'IA (en ligne)", toolCopy: "Copier", toolCopied: "Copié !",
   toolTrTitle: "Cantonais → traduction",
-  toolTrSub: "Colle du cantonais (caractères et/ou jyutping) et choisis la langue cible. Hors ligne, les phrases connues utilisent leur traduction préchargée et le reste est traduit mot à mot depuis les dictionnaires préchargés (vocabulaire du cours, puis le dictionnaire CC-CEDICT complet), avec le détail.",
+  toolTrSub: "Colle du cantonais, choisis la langue cible. Hors ligne.",
   toolTrPh: "唔該，我想買飛去香港。",
   toolTrLang: "Traduire en", toolTrBtn: "Traduire hors ligne", toolTrAi: "Affiner avec l'IA (en ligne)",
   toolWorking: "En cours…", toolFailed: "IA indisponible pour le moment — le résultat hors ligne ci-dessus reste valable.",
@@ -678,7 +685,7 @@ Object.assign(I18N.zh, { showTrans: "翻譯", showLineTrans: "顯示翻譯",
   toolJyutUnknown: "{n} 個字唔喺預載字典入面",
   toolJyutAi: "用 AI 補完（上網）", toolCopy: "複製", toolCopied: "複製咗！",
   toolTrTitle: "廣東話 → 翻譯",
-  toolTrSub: "貼上廣東話（漢字同／或粵拼），揀目標語言。離線時，已知句子用預載翻譯，其餘就用預載字典逐詞翻譯（先課程詞彙，再用完整 CC-CEDICT 字典），仲有逐詞拆解。",
+  toolTrSub: "貼上廣東話，揀目標語言。離線可用。",
   toolTrPh: "唔該，我想買飛去香港。",
   toolTrLang: "翻譯做", toolTrBtn: "離線翻譯", toolTrAi: "用 AI 修飾（上網）",
   toolWorking: "處理緊…", toolFailed: "AI 暫時用唔到 — 上面嘅離線結果仍然有效。",
@@ -800,7 +807,7 @@ Object.assign(I18N.en, { searchLessons: "Search a lesson… (title, topic, numbe
   filterDone: "Completed", filterOriginal: "Original audio", filterVoice: "Voice audio",
   noLessonsFound: "No lesson matches. Try another word or clear the filters.", clearFilters: "Clear search & filters",
   lessonsCount: "{a} lessons", lessonCountOne: "1 lesson", upNext: "Up next", comingLater: "Lessons {a}–{b} · not in the app yet",
-  voiceNote: "Generated voices follow each character — feminine or masculine when the dialogue makes it clear (♀/♂), always the same voice per character in a lesson. They use the best Cantonese voice installed on this device, so quality and the male/female voices available depend on your phone or browser.",
+  voiceNote: "",
   voiceFound: "Cantonese voices on this device: {x}.", voiceOne: "Only one Cantonese voice was found on this device, so characters are told apart by pitch.",
   voiceNone: "No Cantonese voice was found on this device yet — your browser's default voice will be used.",
   femaleVoice: "feminine voice", maleVoice: "masculine voice" });
@@ -808,7 +815,7 @@ Object.assign(I18N.fr, { searchLessons: "Chercher une leçon… (titre, thème, 
   filterDone: "Terminées", filterOriginal: "Audio d'origine", filterVoice: "Voix générée",
   noLessonsFound: "Aucune leçon ne correspond. Essaie un autre mot ou efface les filtres.", clearFilters: "Effacer recherche et filtres",
   lessonsCount: "{a} leçons", lessonCountOne: "1 leçon", upNext: "À suivre", comingLater: "Leçons {a}–{b} · pas encore dans l'app",
-  voiceNote: "Les voix générées suivent chaque personnage — féminine ou masculine quand le dialogue le montre (♀/♂), toujours la même voix par personnage dans une leçon. Elles utilisent la meilleure voix cantonaise installée sur cet appareil : la qualité et les voix homme/femme disponibles dépendent donc de ton téléphone ou navigateur.",
+  voiceNote: "",
   voiceFound: "Voix cantonaises sur cet appareil : {x}.", voiceOne: "Une seule voix cantonaise trouvée sur cet appareil : les personnages se distinguent par la hauteur de voix.",
   voiceNone: "Aucune voix cantonaise trouvée pour l'instant sur cet appareil — la voix par défaut du navigateur sera utilisée.",
   femaleVoice: "voix féminine", maleVoice: "voix masculine" });
@@ -816,7 +823,7 @@ Object.assign(I18N.zh, { searchLessons: "搵課…（標題、主題、課號）
   filterDone: "已完成", filterOriginal: "原聲錄音", filterVoice: "合成聲音",
   noLessonsFound: "搵唔到啱嘅課，試吓其他字或者清除篩選。", clearFilters: "清除搜尋同篩選",
   lessonsCount: "{a} 課", lessonCountOne: "1 課", upNext: "下一課", comingLater: "第 {a}–{b} 課 · 未加入 app",
-  voiceNote: "合成聲音會跟返每個角色——對話睇得出嘅時候用女聲或者男聲（♀/♂），同一課入面每個角色都係同一把聲。佢會用呢部機上面最好嘅廣東話聲音，所以音質同有冇男／女聲，視乎你部電話或者瀏覽器。",
+  voiceNote: "",
   voiceFound: "呢部機上面嘅廣東話聲音：{x}。", voiceOne: "呢部機只搵到一把廣東話聲音，角色會用音高嚟分辨。",
   voiceNone: "呢部機暫時搵唔到廣東話聲音——會用瀏覽器預設聲音。",
   femaleVoice: "女聲", maleVoice: "男聲" });
@@ -1279,7 +1286,7 @@ Object.assign(I18N.zh, {
 /* Asynchronous duels (restored): challenge another account, same
    10 questions from a shared seed, explicitly not live. */
 Object.assign(I18N.en, {
-  duelsTitle: "Duels", duelsSub: "Challenge another learner: you both answer the same 10 vocabulary questions (meaning and jyutping), each in your own time. This is not a live simultaneous game — your opponent plays when they open the app. Higher score wins; on a tie, the faster time wins.",
+  duelsTitle: "Duels", duelsSub: "Same 10 questions, each in your own time. Higher score wins; ties go to the faster time.",
   duelsSignIn: "Sign in or create your account to challenge other learners and answer their challenges.",
   duelsSignInBtn: "Sign in / Register",
   duelsMustChange: "Change the default admin password in your Profile first, then duels open.",
@@ -1311,7 +1318,7 @@ Object.assign(I18N.en, {
   badgeDuelist: "Duelist", badgeDuelRegular: "Duel regular",
   badgeDuelChampion: "Duel champion" });
 Object.assign(I18N.fr, {
-  duelsTitle: "Duels", duelsSub: "Défie un autre apprenant : vous répondez tous les deux aux mêmes 10 questions de vocabulaire (sens et jyutping), chacun à votre rythme. Ce n'est pas une partie en direct simultanée — ton adversaire joue quand il ouvre l'app. Le meilleur score gagne ; à égalité, le temps le plus rapide gagne.",
+  duelsTitle: "Duels", duelsSub: "Mêmes 10 questions, chacun à son rythme. Meilleur score gagne ; égalité au temps le plus rapide.",
   duelsSignIn: "Connecte-toi ou crée ton compte pour défier d'autres apprenants et répondre à leurs défis.",
   duelsSignInBtn: "Connexion / Inscription",
   duelsMustChange: "Change d'abord le mot de passe admin par défaut dans ton Profil, ensuite les duels s'ouvrent.",
@@ -1343,7 +1350,7 @@ Object.assign(I18N.fr, {
   badgeDuelist: "Duelliste", badgeDuelRegular: "Habitué·e des duels",
   badgeDuelChampion: "Champion·ne des duels" });
 Object.assign(I18N.zh, {
-  duelsTitle: "對決", duelsSub: "挑戰另一位學員：你哋兩個答同一組 10 條詞彙問題（意思同粵拼），各自喺自己嘅時間玩。呢個唔係即時同步對戰——對手開 app 嗰陣先玩。分數高嘅贏；同分就快嗰個贏。",
+  duelsTitle: "對決", duelsSub: "同一組 10 條問題，各自按自己節奏玩。分數高嘅贏；同分快嗰個贏。",
   duelsSignIn: "登入或者建立帳戶，先可以挑戰其他學員同回應佢哋嘅挑戰。",
   duelsSignInBtn: "登入 / 註冊",
   duelsMustChange: "先喺個人檔案改咗管理員預設密碼，對決先會開啟。",
@@ -1374,16 +1381,102 @@ Object.assign(I18N.zh, {
   badgeReqDuelWins: "贏 {n} 場對決",
   badgeDuelist: "對決新手", badgeDuelRegular: "對決常客",
   badgeDuelChampion: "對決冠軍" });
+/* Random opponent + friends (Lam, 2027-01-01): admin accounts are
+   hidden from opponents; default opponent is drawn at random;
+   friends can be chosen when the list is not empty and added by
+   username or email (neutral response, emails never shown).
+   Plus the owner-generated one-time super-admin recovery code. */
+Object.assign(I18N.en, {
+  duelsYourOpponentIs: "Your opponent is...",
+  duelsAnotherOpponent: "Another opponent",
+  duelsRandomOpponent: "Random opponent",
+  duelsChooseFriend: "Choose a friend",
+  duelsAdminHidden: "Admin accounts don't duel. Use a learner account.",
+  friendsTitle: "Friends",
+  friendsAdd: "Add a friend",
+  friendsAddLabel: "Username or email address",
+  friendsAddHint: "They receive a request to accept or decline. Email addresses are never shown to other learners.",
+  friendsRequestSentNeutral: "If that account exists, your friend request has been sent (or is already pending).",
+  friendsIncoming: "Friend requests received",
+  friendsOutgoing: "Requests sent",
+  friendsAccept: "Accept", friendsDecline: "Decline",
+  friendsRemove: "Remove", friendsRemoveConfirm: "Confirm removal?",
+  friendsCancelRequest: "Cancel request",
+  friendsNone: "No friends yet — add one by username or email above.",
+  friendsRequestPending: "Request sent",
+  friendsAccepted: "You are now friends!",
+  friendsDeclined: "Request declined.",
+  friendsRemoved: "Removed.",
+  ownerRecoveryTitle: "One-time super-admin recovery code",
+  ownerRecoverySub: "Sign in as admin, password “admin” + this code. Once only, 60 minutes.",
+  ownerRecoveryBtn: "Generate a one-time recovery code",
+  ownerRecoveryExpires: "Valid until {x}. Copy it now — it will not be shown again.",
+  ownerRecoveryCopy: "Copy the code",
+  ownerRecoveryCopied: "Code copied." });
+Object.assign(I18N.fr, {
+  duelsYourOpponentIs: "Ton adversaire est...",
+  duelsAnotherOpponent: "Autre adversaire",
+  duelsRandomOpponent: "Adversaire aléatoire",
+  duelsChooseFriend: "Choisir un ami",
+  duelsAdminHidden: "Les comptes admin ne jouent pas en duel. Utilise un compte apprenant.",
+  friendsTitle: "Amis",
+  friendsAdd: "Ajouter un ami",
+  friendsAddLabel: "Nom d'utilisateur ou adresse e-mail",
+  friendsAddHint: "La personne reçoit une demande à accepter ou refuser. Les adresses e-mail ne sont jamais montrées aux autres apprenants.",
+  friendsRequestSentNeutral: "Si ce compte existe, ta demande d'ami a été envoyée (ou est déjà en attente).",
+  friendsIncoming: "Demandes d'amis reçues",
+  friendsOutgoing: "Demandes envoyées",
+  friendsAccept: "Accepter", friendsDecline: "Refuser",
+  friendsRemove: "Retirer", friendsRemoveConfirm: "Confirmer le retrait ?",
+  friendsCancelRequest: "Annuler la demande",
+  friendsNone: "Pas encore d'amis — ajoute-en un par nom d'utilisateur ou e-mail ci-dessus.",
+  friendsRequestPending: "Demande envoyée",
+  friendsAccepted: "Vous êtes maintenant amis !",
+  friendsDeclined: "Demande refusée.",
+  friendsRemoved: "Retiré.",
+  ownerRecoveryTitle: "Code de récupération super-admin à usage unique",
+  ownerRecoverySub: "Connexion admin, mot de passe « admin » + ce code. Usage unique, 60 minutes.",
+  ownerRecoveryBtn: "Générer un code de récupération à usage unique",
+  ownerRecoveryExpires: "Valable jusqu'à {x}. Copie-le maintenant — il ne sera plus affiché.",
+  ownerRecoveryCopy: "Copier le code",
+  ownerRecoveryCopied: "Code copié." });
+Object.assign(I18N.zh, {
+  duelsYourOpponentIs: "你嘅對手係...",
+  duelsAnotherOpponent: "換一個對手",
+  duelsRandomOpponent: "隨機對手",
+  duelsChooseFriend: "揀一位朋友",
+  duelsAdminHidden: "管理員帳戶唔參與對決。請用學員帳戶。",
+  friendsTitle: "朋友",
+  friendsAdd: "加朋友",
+  friendsAddLabel: "用戶名或者電郵地址",
+  friendsAddHint: "對方會收到邀請，可以接受或者拒絕。電郵地址永遠唔會俾其他學員睇到。",
+  friendsRequestSentNeutral: "如果嗰個帳戶存在，你嘅朋友邀請已經寄出（或者已經等緊回覆）。",
+  friendsIncoming: "收到嘅朋友邀請",
+  friendsOutgoing: "已寄出嘅邀請",
+  friendsAccept: "接受", friendsDecline: "拒絕",
+  friendsRemove: "移除", friendsRemoveConfirm: "確認移除？",
+  friendsCancelRequest: "取消邀請",
+  friendsNone: "暫時未有朋友——喺上面用用戶名或者電郵加一位啦。",
+  friendsRequestPending: "邀請已寄出",
+  friendsAccepted: "你哋而家係朋友啦！",
+  friendsDeclined: "已拒絕邀請。",
+  friendsRemoved: "已移除。",
+  ownerRecoveryTitle: "超級管理員一次性恢復代碼",
+  ownerRecoverySub: "用 admin 登入，密碼填「admin」加呢個代碼。只用一次，60 分鐘有效。",
+  ownerRecoveryBtn: "產生一次性恢復代碼",
+  ownerRecoveryExpires: "有效至 {x}。而家複製——之後唔會再顯示。",
+  ownerRecoveryCopy: "複製代碼",
+  ownerRecoveryCopied: "代碼已複製。" });
 /* The course is extensible (more books are coming): no frozen mention of
    a fixed number of books or lessons anywhere in the interface. */
 Object.assign(I18N.en, {
-  heroLede: "Every dialogue lives right here: listen line by line with the script lighting up as it plays, tap any line to hear it, hide the jyutping or the characters to test yourself, and play games to remember the words.",
+  heroLede: "Listen line by line, tap a line to hear it, practise the words.",
   booksTitle: 'Books & lessons <span class="zh">課本</span>',
-  booksSub: "Open any lesson to read and listen inside the app — dialogues, jyutping, word help and grammar notes, all in one place. New books and lessons appear here as they are added.",
-  vocabSub: "Search every word from all the lessons by characters, jyutping (tones optional) or meaning in English, French or Chinese. Results are shown in your interface language, each with its estimated CEFR level (A1–C2).",
-  footer1: "Built from Lam's My Cantonese Materials: the lessons are integrated here with their dialogues, jyutping, vocabulary and grammar notes. Where the original lesson has a recording it plays in the app; otherwise a Cantonese voice reads each line.",
+  booksSub: "Open a lesson to read and listen.",
+  vocabSub: "Search by characters, jyutping or meaning.",
+  footer1: "My Cantonese Materials, by Lam.",
   footer2: "More books and lessons can be added by the administrator and will appear here automatically.",
-  gamesSub: "Short games built from the real vocabulary, dialogues and grammar notes of the lessons. Earn XP, build combos, and pick your level by book, volume or lesson.",
+  gamesSub: "Short games from the lessons' vocabulary.",
   vocabGamesSub: "Words from the lessons: meanings, jyutping and listening. A teacher's note explains every mistake.",
   savedNote: "",
   myspace: "", admin: "Admin",
@@ -1410,7 +1503,7 @@ Object.assign(I18N.en, {
   edEmptyLesson: "Add at least one dialogue line or vocabulary word.",
   edCefr: "CEFR level", edCefrAuto: "Auto",
   smartTitle: "Smart fill from pasted text",
-  smartSub: "Paste a dialogue or a vocabulary list in any format: speakers, characters, jyutping, translations, titles, categories and CEFR levels are filled in automatically. Check everything before saving.",
+  smartSub: "Paste a dialogue or vocabulary list, any format.",
   smartDialogue: "Paste a dialogue",
   smartDialoguePh: "Charlotte: 你好嗎？\nJohn: 我好好，多謝！\n… (jyutping and translation are completed for you)",
   smartVocab: "Paste a vocabulary list",
@@ -1433,20 +1526,20 @@ Object.assign(I18N.en, {
   savedOk: "Saved.", deletedOk: "Deleted.", restoredOk: "Restored.",
   voicesInLesson: "Voices in this lesson", narrator: "Narrator",
   testVoice: "Hear this voice", voicePitch: "pitch {x}",
-  voiceNote: "Generated voices follow each character: feminine and masculine voices are assigned per character (♀/♂) and stay the same throughout a lesson. The best Cantonese voice installed on this device is used; when only one voice exists, pitch and pace tell the characters apart.",
+  voiceNote: "Feminine/masculine voice per character (♀/♂).",
   originalMismatch: "The original recording for this section does not match this text, so it is not played here. Use “Play dialogue” for the generated voices.",
   tapLineOriginal: "Tap a line to hear it in the original recording at that exact moment; the ▶ button reads it with the generated voice. The current line lights up as the recording plays.",
   translatingCache: "Preparing translations… {a}/{b}",
   translationsReady: "Translations ready — they now display instantly.",
 });
 Object.assign(I18N.fr, {
-  heroLede: "Tous les dialogues vivent ici : écoute réplique par réplique avec le script qui s'illumine, touche une réplique pour l'entendre, cache le jyutping ou les caractères pour te tester, et joue pour mémoriser les mots.",
+  heroLede: "Écoute réplique par réplique, touche une réplique pour l'entendre, pratique les mots.",
   booksTitle: 'Livres et leçons <span class="zh">課本</span>',
-  booksSub: "Ouvre n'importe quelle leçon pour lire et écouter dans l'app — dialogues, jyutping, aide-mots et notes de grammaire, au même endroit. Les nouveaux livres et leçons apparaîtront ici au fur et à mesure.",
-  vocabSub: "Cherche chaque mot de toutes les leçons par caractères, jyutping (tons facultatifs) ou sens en anglais, français ou chinois. Les résultats s'affichent dans la langue de l'interface, chacun avec son niveau CECR estimé (A1–C2).",
-  footer1: "Construit à partir de My Cantonese Materials de Lam : les leçons sont intégrées ici avec leurs dialogues, jyutping, vocabulaire et notes de grammaire. Quand la leçon d'origine a un enregistrement, il se joue dans l'app ; sinon une voix cantonaise lit chaque réplique.",
+  booksSub: "Ouvre une leçon pour lire et écouter.",
+  vocabSub: "Cherche par caractères, jyutping ou sens.",
+  footer1: "My Cantonese Materials, par Lam.",
   footer2: "D'autres livres et leçons peuvent être ajoutés par l'administratrice et apparaîtront ici automatiquement.",
-  gamesSub: "Des jeux courts construits à partir du vrai vocabulaire, des dialogues et des notes de grammaire des leçons. Gagne des XP, enchaîne les combos, choisis ton niveau par livre, volume ou leçon.",
+  gamesSub: "Jeux courts à partir du vocabulaire des leçons.",
   vocabGamesSub: "Les mots des leçons : sens, jyutping et écoute. Une note du professeur explique chaque erreur.",
   savedNote: "",
   myspace: "", admin: "Admin",
@@ -1473,7 +1566,7 @@ Object.assign(I18N.fr, {
   edEmptyLesson: "Ajoute au moins une réplique ou un mot de vocabulaire.",
   edCefr: "Niveau CECR", edCefrAuto: "Auto",
   smartTitle: "Remplissage intelligent depuis un texte collé",
-  smartSub: "Colle un dialogue ou une liste de vocabulaire, dans n'importe quel format : personnages, caractères, jyutping, traductions, titres, catégories et niveaux CECR sont remplis automatiquement. Vérifie tout avant d'enregistrer.",
+  smartSub: "Colle un dialogue ou une liste de vocabulaire, tout format.",
   smartDialogue: "Coller un dialogue",
   smartDialoguePh: "Charlotte : 你好嗎？\nJohn : 我好好，多謝！\n… (le jyutping et la traduction sont complétés pour toi)",
   smartVocab: "Coller une liste de vocabulaire",
@@ -1496,20 +1589,20 @@ Object.assign(I18N.fr, {
   savedOk: "Enregistré.", deletedOk: "Supprimé.", restoredOk: "Restauré.",
   voicesInLesson: "Voix de cette leçon", narrator: "Narrateur",
   testVoice: "Écouter cette voix", voicePitch: "hauteur {x}",
-  voiceNote: "Les voix générées suivent chaque personnage : une voix féminine ou masculine est attribuée à chaque personnage (♀/♂) et reste la même pendant toute la leçon. La meilleure voix cantonaise installée sur cet appareil est utilisée ; s'il n'existe qu'une seule voix, la hauteur et le rythme distinguent les personnages.",
+  voiceNote: "Voix féminine/masculine par personnage (♀/♂).",
   originalMismatch: "L'enregistrement d'origine de cette section ne correspond pas à ce texte, il n'est donc pas joué ici. Utilise « Lire le dialogue » pour les voix générées.",
   tapLineOriginal: "Touche une réplique pour l'entendre dans l'enregistrement d'origine à cet instant précis ; le bouton ▶ la lit avec la voix générée. La réplique en cours s'illumine pendant la lecture.",
   translatingCache: "Préparation des traductions… {a}/{b}",
   translationsReady: "Traductions prêtes — elles s'affichent maintenant instantanément.",
 });
 Object.assign(I18N.zh, {
-  heroLede: "所有對話都喺晒呢度：逐句聽，聽到邊句就亮邊句；撳任何一句即刻聽；可以隱藏粵拼或者漢字嚟考自己；再用遊戲記生字。",
+  heroLede: "逐句聽，撳一句就聽到，練習生字。",
   booksTitle: '課本同課文 <span class="zh">課本</span>',
-  booksSub: "撳任何一課就可以喺 app 入面睇同聽——對話、粵拼、詞語提示同文法筆記，全部喺同一個地方。新書同新課加咗之後會自動出現喺呢度。",
-  vocabSub: "用漢字、粵拼（加唔加聲調都得）或者英文、法文、中文意思，搜尋所有課嘅生字。結果會用介面語言顯示，每個詞都有估計嘅歐洲語言共同參考框架（CEFR）等級（A1–C2）。",
-  footer1: "由 Lam 嘅 My Cantonese Materials 製作：啲課整合喺呢度，包括對話、粵拼、詞彙同文法筆記。原課有錄音嘅，就喺 app 入面播；冇錄音嘅，就用廣東話語音逐句讀。",
+  booksSub: "打開一課嚟讀同聽。",
+  vocabSub: "用漢字、粵拼或者意思搜尋。",
+  footer1: "My Cantonese Materials，Lam 製作。",
   footer2: "管理員可以加新書同新課，加咗之後會自動出現喺呢度。",
-  gamesSub: "用課文入面真實詞彙、對話同文法筆記整嘅小遊戲。賺經驗值、連擊加分，仲可以按書、冊或者課揀程度。",
+  gamesSub: "用課文詞彙玩嘅短遊戲。",
   vocabGamesSub: "課文入面嘅詞語：意思、粵拼同聆聽。答錯嗰陣，老師筆記會解釋點解。",
   savedNote: "",
   myspace: "", admin: "管理",
@@ -1536,7 +1629,7 @@ Object.assign(I18N.zh, {
   edEmptyLesson: "至少加一句對話或者一個詞彙。",
   edCefr: "CEFR 等級", edCefrAuto: "自動",
   smartTitle: "貼上文字，智能填寫",
-  smartSub: "貼上對話或者詞彙表，任何格式都得：角色、漢字、粵拼、翻譯、標題、類別同 CEFR 等級會自動填好。保存之前記得檢查。",
+  smartSub: "貼上對話或者詞彙表，任何格式都得。",
   smartDialogue: "貼上對話",
   smartDialoguePh: "Charlotte：你好嗎？\nJohn：我好好，多謝！\n…（粵拼同翻譯會自動補齊）",
   smartVocab: "貼上詞彙表",
@@ -1559,7 +1652,7 @@ Object.assign(I18N.zh, {
   savedOk: "已保存。", deletedOk: "已刪除。", restoredOk: "已還原。",
   voicesInLesson: "呢課嘅聲音", narrator: "旁白",
   testVoice: "聽吓呢把聲", voicePitch: "音高 {x}",
-  voiceNote: "合成聲音會跟返每個角色：每個角色都有女聲或者男聲（♀/♂），同一課入面唔會變。會用呢部機上面最好嘅廣東話聲音；如果得一把聲，就用音高同速度嚟分辨角色。",
+  voiceNote: "每個角色跟返女聲／男聲（♀/♂）。",
   originalMismatch: "呢段嘅原聲錄音同呢段文字唔對應，所以唔會喺呢度播。用「播對話」聽合成聲音啦。",
   tapLineOriginal: "撳一句就可以喺原聲錄音入面聽返嗰句；▶ 按鈕就用合成聲音讀。播緊嗰句會亮起。",
   translatingCache: "準備緊翻譯… {a}/{b}",
@@ -1642,64 +1735,64 @@ var BUILTIN_COURSE = JSON.parse(JSON.stringify({ lessons: LESSONS, meta: DATA.le
 Object.assign(I18N.en, {
   myspaceSub: "",
   adminOnlyNote: "",
-  lyricsOwnerOnly: "Only the owner of this Space can edit the lyrics, from the app in her own Muse.",
-  lyricsAdminOnlyNote: "Editing is reserved to the owner of this Space.",
+  lyricsOwnerOnly: "",
+  lyricsAdminOnlyNote: "",
   lyricsEditorDetails: "Jyutping, translation and notes, line by line",
   avatarSaved: "",
   toolsSub: "",
   toolJyutSub: "",
-  voiceNoCloud: "No Microsoft or AWS voice is configured in this app, so generated voices use the best Cantonese voice on this device (Microsoft natural voices are preferred when the browser offers them, e.g. in Edge).",
+  voiceNoCloud: "Device Cantonese voice.",
   voiceStatusTitle: "Generated voices",
   voiceConfigured: "Configured: generated voices now use {x}.",
   voiceNotConfigured: "Not configured: generated voices use each device's Cantonese voice.",
-  audioPreloadSub: "Generate the generated-voice audios in advance and preload them on this device: lesson lines (with each character's voice), vocabulary words and game words/sentences. Original lesson recordings are preloaded too. Already-generated audios are reused instantly; new synthesis uses the configured voice service and counts toward the daily cap.",
-  audioPreloadNotConfigured: "No Microsoft/AWS voice is configured: only the original lesson recordings can be preloaded. Until a voice service is configured, the device voice reads the lines live.",
+  audioPreloadSub: "Preload lesson, vocabulary and game audio on this device.",
+  audioPreloadNotConfigured: "No voice service configured: original recordings only.",
   backupSub: "",
   backupPrivacy: "",
   backupReplaceWarning: "Replace mode deletes the current data of the selected sections before restoring. Export a fresh backup first if unsure.",
-  nmtValidationSub: "Downloads the HY-MT1.5 q4 model on this device if needed (≈1.4 GB, progress below), then runs the 4 validation phrases: 3 must come from the neural model, 心扉 must stay translation memory. Full trace per line (path, model, confidence, elapsed_ms, downloaded_bytes). Also triggered by ?validate_nmt=1 for the Space owner — never for learners or the shared link.",
+  nmtValidationSub: "Runs the 4 validation phrases (downloads ≈1.4 GB if needed).",
   adminSub: "",
 });
 Object.assign(I18N.fr, {
   myspaceSub: "",
   adminOnlyNote: "",
-  lyricsOwnerOnly: "Seule la propriétaire de cet Espace peut modifier les paroles, depuis l'app dans son Muse.",
-  lyricsAdminOnlyNote: "L'édition est réservée à la propriétaire de cet Espace.",
+  lyricsOwnerOnly: "",
+  lyricsAdminOnlyNote: "",
   lyricsEditorDetails: "Jyutping, traduction et notes, ligne par ligne",
   avatarSaved: "",
   toolsSub: "",
   toolJyutSub: "",
-  voiceNoCloud: "Aucune voix Microsoft ou AWS n'est configurée dans cette app : les voix générées utilisent donc la meilleure voix cantonaise de cet appareil (les voix naturelles Microsoft sont préférées quand le navigateur les propose, par ex. dans Edge).",
+  voiceNoCloud: "Voix cantonaise de l'appareil.",
   voiceStatusTitle: "Voix générées",
   voiceConfigured: "Configuré : les voix générées utilisent maintenant {x}.",
   voiceNotConfigured: "Non configuré : les voix générées utilisent la voix cantonaise de chaque appareil.",
-  audioPreloadSub: "Génère à l'avance les audios en voix générée et précharge-les sur cet appareil : répliques des leçons (avec la voix de chaque personnage), mots de vocabulaire et mots/phrases des jeux. Les enregistrements originaux des leçons sont aussi préchargés. Les audios déjà générés sont réutilisés instantanément ; les nouvelles synthèses utilisent le service vocal configuré et comptent dans le plafond quotidien.",
-  audioPreloadNotConfigured: "Aucune voix Microsoft/AWS n'est configurée : seuls les enregistrements originaux des leçons peuvent être préchargés. Tant qu'aucun service vocal n'est configuré, la voix de l'appareil lit les répliques en direct.",
+  audioPreloadSub: "Précharge les audios des leçons, du vocabulaire et des jeux sur cet appareil.",
+  audioPreloadNotConfigured: "Aucun service vocal configuré : enregistrements originaux seulement.",
   backupSub: "",
   backupPrivacy: "",
   backupReplaceWarning: "Le mode Remplacer supprime les données actuelles des sections sélectionnées avant de restaurer. Exporte d'abord une sauvegarde fraîche en cas de doute.",
-  nmtValidationSub: "Télécharge le modèle HY-MT1.5 q4 sur cet appareil si besoin (≈1,4 Go, progression ci-dessous), puis lance les 4 phrases de validation : 3 doivent venir du modèle neuronal, 心扉 doit rester en translation memory. Trace complète par ligne (path, model, confidence, elapsed_ms, downloaded_bytes). Déclenché aussi par ?validate_nmt=1 pour la propriétaire de l'Espace — jamais pour les apprenants ni le lien partagé.",
+  nmtValidationSub: "Lance les 4 phrases de validation (télécharge ≈1,4 Go si besoin).",
   adminSub: "",
 });
 Object.assign(I18N.zh, {
   myspaceSub: "",
   adminOnlyNote: "",
-  lyricsOwnerOnly: "只有呢個 Space 嘅擁有人先可以喺自己嘅 Muse 入面修改歌詞。",
-  lyricsAdminOnlyNote: "編輯只限呢個 Space 嘅擁有人。",
+  lyricsOwnerOnly: "",
+  lyricsAdminOnlyNote: "",
   lyricsEditorDetails: "逐行粵拼、翻譯同筆記",
   avatarSaved: "",
   toolsSub: "",
   toolJyutSub: "",
-  voiceNoCloud: "呢個 app 未設定 Microsoft 或者 AWS 語音，所以合成聲音會用呢部機上面最好嘅廣東話聲音（瀏覽器有 Microsoft 自然聲音嘅話會優先用，例如 Edge）。",
+  voiceNoCloud: "用呢部機嘅廣東話聲音。",
   voiceStatusTitle: "合成聲音",
   voiceConfigured: "已設定：合成聲音而家用 {x}。",
   voiceNotConfigured: "未設定：合成聲音用每部機嘅廣東話聲音。",
-  audioPreloadSub: "預先生成合成聲音嘅音頻，再預載到呢部機：課文句子（跟返每個角色把聲）、詞彙同遊戲詞語／句子。課文原聲錄音都會預載。已經生成嘅音頻即刻用得返；新合成會用已設定嘅語音服務，同埋計入每日上限。",
-  audioPreloadNotConfigured: "未設定 Microsoft/AWS 語音：只可以預載課文原聲錄音。未設定語音服務之前，會用部機把聲即時讀句子。",
+  audioPreloadSub: "預載課文、詞彙同遊戲音頻到呢部機。",
+  audioPreloadNotConfigured: "未設定語音服務：只預載原聲錄音。",
   backupSub: "",
   backupPrivacy: "",
   backupReplaceWarning: "「取代」模式會喺還原之前刪除所選部分現有嘅數據。唔肯定嘅話，先匯出一份新備份。",
-  nmtValidationSub: "如果需要，會喺呢部機下載 HY-MT1.5 q4 模型（約 1.4 GB，進度喺下面），然後運行 4 句驗證句：3 句要嚟自神經模型，心扉要留喺 translation memory。每行完整 trace（path、model、confidence、elapsed_ms、downloaded_bytes）。Space 擁有人亦可以用 ?validate_nmt=1 觸發——學習者同分享連結永遠唔會。",
+  nmtValidationSub: "運行 4 句驗證句（需要時下載約 1.4 GB）。",
   adminSub: "",
 });
 
@@ -1775,57 +1868,57 @@ function bookMeta(b){
 /* Learner space wording (automatic). */
 Object.assign(I18N.en, {
   myspace: "Profile", myspaceTitle: "My profile",
-  myspaceSub: "Your space opens by itself: progress, XP, language, avatar and badges are saved automatically — in your Muse, or on this device from the shared link.",
+  myspaceSub: "Progress, XP, avatar and badges.",
   savedNote: "Your progress, XP, language and game results are saved between visits.",
   avatarSaved: "Avatar saved in your space.",
   noListsYet: "Mark words with the bookmark, or create a list from the filters above (level, book, volume, category, search…). Your lists are saved in your space.",
-  adminSub: "One section at a time: vocabulary, users, content, lyrics, packages, backup, settings. Changes appear for everyone immediately.",
-  backupSub: "Export the app into one JSON file: lessons, vocabulary, playlist, lyrics, module settings and user accounts with their progress. Restore it from such a file later, here or on the shared link.",
+  adminSub: "Vocabulary, users, content, lyrics, packages, backup, settings.",
+  backupSub: "Export / restore one JSON file.",
   backupPrivacy: "The backup file contains the user accounts (personal information and password hashes): keep it private.",
   backupExported: "Backup exported: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
   backupFileSummary: "File from {date}: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
   backupRestored: "Backup restored: {lessons} lessons, {vocab} words, {tracks} songs, {lyrics} lyrics, {users} users.",
   backupSectionExtra: "Settings & cultural notes",
-  toolsSub: "Both tools work offline: the complete jyutping dictionary (to-jyutping) and the complete Chinese\u2192English dictionary (CC-CEDICT) are preloaded in the app, on top of the course vocabulary. In the owner\u2019s Muse, an online refinement can complete the rare characters outside the dictionaries; refined results stay on this device.",
-  toolJyutSub: "Type or paste Chinese characters: the jyutping (tone as superscript) appears instantly from the preloaded dictionaries (course vocabulary and dialogues first, then the complete to-jyutping dictionary for every other character). The rare characters still outside stay marked \u2014 in the owner\u2019s Muse, online refinement can complete them.",
+  toolsSub: "Jyutping and translation, offline.",
+  toolJyutSub: "Characters → jyutping, instantly.",
   superAdmin: "Super-admin",
-  adminOnlyNote: "Administration is reserved to accounts with admin rights: sign in as the super-admin “admin” (or a promoted account) on the Profile tab.",
+  adminOnlyNote: "Admin rights required.",
 });
 Object.assign(I18N.fr, {
   myspace: "Profil", myspaceTitle: "Mon profil",
-  myspaceSub: "Ton espace s\u2019ouvre tout seul : progression, XP, langue, avatar et badges sont sauvegard\u00e9s automatiquement \u2014 dans ton Muse, ou sur cet appareil depuis le lien partag\u00e9.",
+  myspaceSub: "Progression, XP, avatar et badges.",
   savedNote: "Ta progression, tes XP, ta langue et tes r\u00e9sultats de jeux sont sauvegard\u00e9s entre les visites.",
   avatarSaved: "Avatar sauvegard\u00e9 dans ton espace.",
   noListsYet: "Marque des mots avec le signet, ou cr\u00e9e une liste \u00e0 partir des filtres ci-dessus (niveau, livre, volume, cat\u00e9gorie, recherche\u2026). Tes listes sont sauvegard\u00e9es dans ton espace.",
-  adminSub: "Une section \u00e0 la fois : vocabulaire, utilisateurs, contenu, paroles, packages, sauvegarde, r\u00e9glages. Les changements apparaissent imm\u00e9diatement pour tout le monde.",
-  backupSub: "Exporte l\u2019app dans un fichier JSON : le\u00e7ons, vocabulaire, playlist, paroles, r\u00e9glages des modules et comptes utilisateurs avec leur progression. Restaure-la depuis un tel fichier plus tard, ici ou sur le lien partag\u00e9.",
+  adminSub: "Vocabulaire, utilisateurs, contenu, paroles, packages, sauvegarde, réglages.",
+  backupSub: "Exporter / restaurer un fichier JSON.",
   backupPrivacy: "Le fichier de sauvegarde contient les comptes utilisateurs (informations personnelles et empreintes de mots de passe) : garde-le priv\u00e9.",
   backupExported: "Sauvegarde export\u00e9e : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
   backupFileSummary: "Fichier du {date} : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
   backupRestored: "Sauvegarde restaur\u00e9e : {lessons} le\u00e7ons, {vocab} mots, {tracks} chansons, {lyrics} paroles, {users} utilisateurs.",
   backupSectionExtra: "R\u00e9glages et notes culturelles",
-  toolsSub: "Les deux outils marchent hors ligne : le dictionnaire jyutping complet (to-jyutping) et le dictionnaire chinois\u2192anglais complet (CC-CEDICT) sont pr\u00e9charg\u00e9s dans l\u2019app, en plus du vocabulaire du cours. Dans le Muse de la propri\u00e9taire, un affinage en ligne peut compl\u00e9ter les rares caract\u00e8res hors dictionnaires ; les r\u00e9sultats affin\u00e9s restent sur cet appareil.",
-  toolJyutSub: "Tape ou colle des caract\u00e8res chinois : le jyutping (ton en exposant) s\u2019affiche instantan\u00e9ment depuis les dictionnaires pr\u00e9charg\u00e9s (vocabulaire et dialogues du cours d\u2019abord, puis le dictionnaire to-jyutping complet pour chaque autre caract\u00e8re). Les rares caract\u00e8res encore hors dictionnaire restent marqu\u00e9s \u2014 dans le Muse de la propri\u00e9taire, l\u2019affinage en ligne peut les compl\u00e9ter.",
+  toolsSub: "Jyutping et traduction, hors ligne.",
+  toolJyutSub: "Caractères → jyutping, instantanément.",
   superAdmin: "Super-admin",
-  adminOnlyNote: "L\u2019administration est r\u00e9serv\u00e9e aux comptes ayant les droits admin : connecte-toi en super-admin \u00ab admin \u00bb (ou avec un compte promu) dans l\u2019onglet Profil.",
+  adminOnlyNote: "Droits admin requis.",
 });
 Object.assign(I18N.zh, {
   myspace: "\u6211\u7684\u7a7a\u9593", myspaceTitle: "\u6211\u7684\u5b78\u7fd2\u7a7a\u9593",
-  myspaceSub: "\u4f60\u7684\u7a7a\u9593\u6703\u81ea\u52d5\u958b\u555f\uff1a\u9032\u5ea6\u3001XP\u3001\u8a9e\u8a00\u3001\u982d\u50cf\u540c\u5fbd\u7ae0\u6703\u81ea\u52d5\u4fdd\u5b58\u2014\u2014\u55ba\u4f60\u5605 Muse\u5165\u9762\uff0c\u6216\u8005\u55ba\u5206\u4eab\u9023\u7d50\u6642\u4fdd\u5b58\u55ba\u5462\u90e8\u6a5f\u3002",
+  myspaceSub: "進度、XP、頭像同徽章。",
   savedNote: "\u4f60\u5605\u9032\u5ea6\u3001XP\u3001\u8a9e\u8a00\u540c\u904a\u6232\u6210\u7e3e\u6703\u55ba\u6bcf\u6b21\u8a2a\u554f\u4e4b\u9593\u4fdd\u5b58\u3002",
   avatarSaved: "\u982d\u50cf\u5df2\u4fdd\u5b58\u55ba\u4f60\u5605\u7a7a\u9593\u3002",
   noListsYet: "\u7528\u66f8\u7c64\u6a19\u8a18\u55d4\u8a5e\uff0c\u6216\u8005\u7528\u4e0a\u9762\u5605\u7be9\u9078\u5668\uff08\u7b49\u7d1a\u3001\u66f8\u3001\u518a\u3001\u985e\u5225\u3001\u641c\u5c0b\u2026\uff09\u5efa\u7acb\u6e05\u55ae\u3002\u4f60\u5605\u6e05\u55ae\u6703\u4fdd\u5b58\u55ba\u4f60\u5605\u7a7a\u9593\u3002",
-  adminSub: "\u4e00\u6b21\u770b\u4e00\u500b\u90e8\u5206\uff1a\u8a5e\u5f59\u3001\u5167\u5bb9\u3001\u6b4c\u8a5e\u3001packages\u3001\u5099\u4efd\u3001\u8a2d\u5b9a\u3002\u6539\u5b8c\u6240\u6709\u4eba\u5373\u523b\u898b\u5230\u3002",
-  backupSub: "\u5c07 app \u5167\u5bb9\u532f\u51fa\u505a\u4e00\u500b JSON \u6a94\u6848\uff1a\u8ab2\u6587\u3001\u8a5e\u5f59\u3001\u6b4c\u55ae\u3001\u6b4c\u8a5e\u540c\u6a21\u7d44\u8a2d\u5b9a\u3002\u4e4b\u5f8c\u53ef\u4ee5\u55ba\u5462\u5ea6\u6216\u5206\u4eab\u9023\u7d50\u7528\u5462\u500b\u6a94\u6848\u9084\u539f\u3002",
+  adminSub: "詞彙、用戶、內容、歌詞、packages、備份、設定。",
+  backupSub: "匯出／還原一個 JSON 檔案。",
   backupPrivacy: "\u53ea\u6709\u5167\u5bb9\uff1a\u5b78\u7fd2\u9032\u5ea6\u6c92\u6709\u5305\u542b\u55ba\u5099\u4efd\u6a94\u6848\u5165\u9762\u3002",
   backupExported: "\u5099\u4efd\u5df2\u532f\u51fa\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
   backupFileSummary: "{date} \u5605\u6a94\u6848\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
   backupRestored: "\u5099\u4efd\u5df2\u9084\u539f\uff1a{lessons} \u8ab2\u3001{vocab} \u500b\u8a5e\u3001{tracks} \u9996\u6b4c\u3001{lyrics} \u4efd\u6b4c\u8a5e\u3001{users} \u4f4d\u7528\u6236\u3002",
   backupSectionExtra: "\u8a2d\u5b9a\u540c\u6587\u5316\u7b46\u8a18",
-  toolsSub: "\u5169\u500b\u5de5\u5177\u90fd\u4e0d\u4f7f\u4e0a\u7db2\uff1a\u5b8c\u6574\u7cb5\u62fc\u5b57\u5178\uff08to-jyutping\uff09\u540c\u5b8c\u6574\u6f22\u82f1\u5b57\u5178\uff08CC-CEDICT\uff09\u90fd\u9810\u8f09\u55ba app \u5165\u9762\uff0c\u8ab2\u7a0b\u8a5e\u5f59\u4e4b\u5916\u518d\u88dc\u9f4a\u3002\u55ba\u64c1\u6709\u4eba\u5605 Muse \u5165\u9762\uff0c\u4e0a\u7db2\u4fee\u98fe\u53ef\u4ee5\u88dc\u9f4a\u5c11\u6578\u5b57\u5178\u4e4b\u5916\u5605\u5b57\uff1b\u4fee\u98fe\u54d7\u5605\u7d50\u679c\u6703\u7559\u55ba\u5462\u90e8\u6a5f\u3002",
-  toolJyutSub: "\u6253\u6216\u8005\u8cbc\u4e0a\u6f22\u5b57\uff1a\u7cb5\u62fc\uff08\u8072\u8abf\u4e0a\u6a19\uff09\u5373\u523b\u7531\u9810\u8f09\u5b57\u5178\u986f\u793a\uff08\u8ab2\u7a0b\u8a5e\u5f59\u540c\u5c0d\u8a71\u5148\uff0c\u5176\u9918\u6f22\u5b57\u7528\u5b8c\u6574 to-jyutping \u5b57\u5178\u88dc\u9f4a\u3002\u3002\u5c11\u6578\u5b57\u5178\u4e4b\u5916\u5605\u5b57\u6703\u6a19\u660e\u2014\u2014\u55ba\u64c1\u6709\u4eba\u5605 Muse \u5165\u9762\uff0c\u4e0a\u7db2\u4fee\u98fe\u53ef\u4ee5\u88dc\u5b8c\u3002",
+  toolsSub: "粵拼同翻譯，離線可用。",
+  toolJyutSub: "漢字 → 粵拼，即時顯示。",
   superAdmin: "\u8d85\u7d1a\u7ba1\u7406\u54e1",
-  adminOnlyNote: "\u7ba1\u7406\u529f\u80fd\u53ea\u9650\u6709\u7ba1\u7406\u6b0a\u9650\u5605\u5e33\u6236\uff1a\u55ba\u500b\u4eba\u8cc7\u6599\u9801\u7528\u8d85\u7d1a\u7ba1\u7406\u54e1\u300cadmin\u300d\uff08\u6216\u88ab\u63d0\u5347\u5605\u5e33\u6236\uff09\u767b\u5165\u3002",
+  adminOnlyNote: "需要管理員權限。",
 });
 
 /* User accounts wording (restored): registration / sign-in on the
@@ -1852,9 +1945,9 @@ Object.assign(I18N.en, {
   antiBotLoadFailed: "The anti-bot question could not load. Tap “New question” and try again.",
   forgotPassword: "Forgot your password?",
   forgotTitle: "Forgot your password?",
-  forgotSub: "Enter your username: your request appears in the administrator's panel. She issues a one-time code and sends it to the email address of your account.",
+  forgotSub: "Enter your username. A one-time code is emailed if automatic email is on; otherwise the admin issues it.",
   sendResetRequest: "Send the request",
-  resetRequestSent: "Request recorded. The administrator will send your one-time code to your account email address.",
+  resetRequestSent: "Request recorded. If this account exists, its code is on its way or the admin will issue it.",
   haveResetCode: "I have a code",
   resetWithCodeTitle: "Set a new password with your code",
   resetCode: "One-time code",
@@ -1869,16 +1962,16 @@ Object.assign(I18N.en, {
   changePasswordBtn: "Change the password",
   adminMustChange: "First admin sign-in: choose your own admin password now (the default one stops working). The admin interface opens right after.",
   adminSetupCode: "One-time setup / recovery code",
-  adminSetupCodeHint: "Only for the first admin sign-in from here (or to recover a forgotten admin password with the default password): the code issued to the owner through her Muse.",
+  adminSetupCodeHint: "First admin sign-in, or recovery with a one-time code.",
   importGuestProgress: "Import my current guest progress into this account",
   welcomeBack: "Welcome back, {x}!",
   accountCreated: "Account created. Welcome, {x}!",
   passwordsDontMatch: "The two passwords do not match.",
   fillRequired: "Fill in every required field (*) first.",
   ownerResetTitle: "Reset the admin password (owner)",
-  ownerResetSub: "You are the owner of this Space: set a new admin password directly here. It cannot be the default password.",
+  ownerResetSub: "New admin password (not the default).",
   ownerResetBtn: "Set the admin password",
-  adminResetNote: "The admin account has nobody above it to issue a code: its password can only be reset by the owner, in her own Muse, or recovered with the setup code and the default password at sign-in.",
+  adminResetNote: "Recovery: sign in as admin, password “admin” + one-time recovery code.",
   adminTabUsers: "Users", usersTitle: "Registered users",
   usersSub: "Every learner account: personal information, progress, admin rights, password-reset codes. Deleting an account also deletes its progress.",
   registeredUsersCount: "{x} registered user(s)",
@@ -1893,6 +1986,28 @@ Object.assign(I18N.en, {
   dismissRequest: "Dismiss",
   codeIssuedTitle: "One-time code for {x}",
   codeIssuedSub: "Shown once, valid 48 hours. Send it to the learner (email below ready to copy).",
+  codeEmailedAuto: "Already emailed automatically to the learner.",
+  codeNotEmailed: "Not emailed automatically ({x}): send the ready-to-copy email below yourself, or configure automatic email under Users.",
+  noAvatar: "No avatar (initial)",
+  chooseAvatarHint: "Tap a portrait: it is saved on your account and shown in your profile, duels and messages.",
+  emailAutoTitle: "Automatic one-time-code email",
+  emailAutoHint: "Verified sender required: Brevo (one verified address, no domain) or Resend (verified domain, SPF/DKIM). No invented sender.",
+  emailProvider: "Provider",
+  emailProviderNone: "None — manual codes only",
+  emailFromName: "Sender name",
+  emailFrom: "Verified sender address",
+  emailApiKey: "Provider API key",
+  emailApiKeyHint: "Write-only: stored encrypted, never shown again. Leave empty to keep the saved key.",
+  emailApiKeySet: "A key is saved.",
+  emailConfigSave: "Save automatic email",
+  emailConfigSaved: "Automatic email saved.",
+  emailConfigEnv: "Configured by Worker secrets on this deployment: change it there.",
+  emailConfigOn: "Automatic email is ON ({x}, from {y}).",
+  emailConfigOff: "Automatic email is OFF: reset codes are issued manually.",
+  emailTest: "Send a test email",
+  emailTestSent: "Test email sent to {x}. Check the inbox (and spam).",
+  emailTestFailed: "Test refused: {x}",
+  emailClearKey: "Remove the saved API key",
   copyEmailText: "Copy the email", copied: "Copied!",
   emailSubjectReset: "Your password reset code — My Cantonese Materials",
   emailBodyReset: "Hello {username},\n\nHere is your one-time code to set a new password in My Cantonese Materials: {code}\n\nOpen the app, go to Profile → Forgot your password? → I have a code, enter your username, this code and your new password. The code is valid for 48 hours and can be used once.\n\nLam",
@@ -1906,7 +2021,7 @@ Object.assign(I18N.en, {
   retryBtn: "Retry",
   contactBtn: "Contact",
   contactTitle: "Contact the administrator",
-  contactSub: "Write to Lam, the administrator. Your message appears in her admin panel with your username and account email, so she can reply. 5 messages per day maximum.",
+  contactSub: "Write to the administrator.",
   contactSubject: "Subject",
   contactMessage: "Your message",
   contactSend: "Send the message",
@@ -1945,9 +2060,9 @@ Object.assign(I18N.fr, {
   antiBotLoadFailed: "La question anti-bot n'a pas pu se charger. Touche « Nouvelle question » et réessaie.",
   forgotPassword: "Mot de passe oublié ?",
   forgotTitle: "Mot de passe oublié ?",
-  forgotSub: "Entre ton nom d'utilisateur : ta demande apparaît dans le panneau de l'administratrice. Elle émet un code à usage unique et te l'envoie à l'e-mail de ton compte.",
+  forgotSub: "Entre ton nom d'utilisateur. Code envoyé par e-mail si l'envoi automatique est actif ; sinon émis par l'admin.",
   sendResetRequest: "Envoyer la demande",
-  resetRequestSent: "Demande enregistrée. L'administratrice enverra ton code à usage unique à l'e-mail de ton compte.",
+  resetRequestSent: "Demande enregistrée. Si ce compte existe, son code arrive ou l'admin l'émettra.",
   haveResetCode: "J'ai un code",
   resetWithCodeTitle: "Nouveau mot de passe avec ton code",
   resetCode: "Code à usage unique",
@@ -1962,16 +2077,16 @@ Object.assign(I18N.fr, {
   changePasswordBtn: "Changer le mot de passe",
   adminMustChange: "Première connexion admin : choisis maintenant ton propre mot de passe admin (celui par défaut cessera de fonctionner). L'interface admin s'ouvre juste après.",
   adminSetupCode: "Code de première configuration / récupération",
-  adminSetupCodeHint: "Seulement pour la première connexion admin depuis ici (ou pour récupérer un mot de passe admin oublié avec le mot de passe par défaut) : le code remis à la propriétaire via son Muse.",
+  adminSetupCodeHint: "Première connexion admin, ou récupération avec un code à usage unique.",
   importGuestProgress: "Importer ma progression d'invité actuelle dans ce compte",
   welcomeBack: "Bon retour, {x} !",
   accountCreated: "Compte créé. Bienvenue, {x} !",
   passwordsDontMatch: "Les deux mots de passe ne correspondent pas.",
   fillRequired: "Remplis d'abord tous les champs obligatoires (*).",
   ownerResetTitle: "Réinitialiser le mot de passe admin (propriétaire)",
-  ownerResetSub: "Tu es la propriétaire de cet Espace : définis directement ici un nouveau mot de passe admin. Ce ne peut pas être le mot de passe par défaut.",
+  ownerResetSub: "Nouveau mot de passe admin (pas celui par défaut).",
   ownerResetBtn: "Définir le mot de passe admin",
-  adminResetNote: "Le compte admin n'a personne au-dessus de lui pour émettre un code : son mot de passe ne peut être réinitialisé que par la propriétaire, dans son Muse, ou récupéré avec le code de configuration et le mot de passe par défaut à la connexion.",
+  adminResetNote: "Récupération : connexion admin, mot de passe « admin » + code de récupération à usage unique.",
   adminTabUsers: "Utilisateurs", usersTitle: "Utilisateurs inscrits",
   usersSub: "Chaque compte apprenant : informations personnelles, progression, droits admin, codes de réinitialisation. Supprimer un compte supprime aussi sa progression.",
   registeredUsersCount: "{x} utilisateur(s) inscrit(s)",
@@ -1986,6 +2101,28 @@ Object.assign(I18N.fr, {
   dismissRequest: "Ignorer",
   codeIssuedTitle: "Code à usage unique pour {x}",
   codeIssuedSub: "Affiché une seule fois, valable 48 heures. Envoie-le à l'apprenant (e-mail prêt à copier ci-dessous).",
+  codeEmailedAuto: "Déjà envoyé automatiquement par e-mail à l'apprenant.",
+  codeNotEmailed: "Pas d'envoi automatique ({x}) : envoie toi-même l'e-mail prêt à copier ci-dessous, ou configure l'envoi automatique dans Utilisateurs.",
+  noAvatar: "Aucun avatar (initiale)",
+  chooseAvatarHint: "Touche un portrait : il est enregistré sur ton compte et affiché dans ton profil, les duels et les messages.",
+  emailAutoTitle: "Envoi automatique du code à usage unique",
+  emailAutoHint: "Expéditeur vérifié requis : Brevo (une adresse vérifiée, sans domaine) ou Resend (domaine vérifié, SPF/DKIM). Aucun expéditeur inventé.",
+  emailProvider: "Fournisseur",
+  emailProviderNone: "Aucun — codes manuels seulement",
+  emailFromName: "Nom de l'expéditeur",
+  emailFrom: "Adresse d'expéditeur vérifiée",
+  emailApiKey: "Clé API du fournisseur",
+  emailApiKeyHint: "Écriture seule : stockée chiffrée, jamais réaffichée. Laisse vide pour garder la clé enregistrée.",
+  emailApiKeySet: "Une clé est enregistrée.",
+  emailConfigSave: "Enregistrer l'envoi automatique",
+  emailConfigSaved: "Envoi automatique enregistré.",
+  emailConfigEnv: "Configuré par les secrets du Worker sur ce déploiement : modifie-le là-bas.",
+  emailConfigOn: "Envoi automatique ACTIF ({x}, depuis {y}).",
+  emailConfigOff: "Envoi automatique INACTIF : les codes sont émis manuellement.",
+  emailTest: "Envoyer un e-mail de test",
+  emailTestSent: "E-mail de test envoyé à {x}. Vérifie la boîte de réception (et les spams).",
+  emailTestFailed: "Test refusé : {x}",
+  emailClearKey: "Retirer la clé API enregistrée",
   copyEmailText: "Copier l'e-mail", copied: "Copié !",
   emailSubjectReset: "Ton code de réinitialisation — My Cantonese Materials",
   emailBodyReset: "Bonjour {username},\n\nVoici ton code à usage unique pour définir un nouveau mot de passe dans My Cantonese Materials : {code}\n\nOuvre l'app, va dans Profil → Mot de passe oublié ? → J'ai un code, entre ton nom d'utilisateur, ce code et ton nouveau mot de passe. Le code est valable 48 heures et ne peut servir qu'une fois.\n\nLam",
@@ -1999,7 +2136,7 @@ Object.assign(I18N.fr, {
   retryBtn: "Réessayer",
   contactBtn: "Contact",
   contactTitle: "Contacter l'administratrice",
-  contactSub: "Écris à Lam, l'administratrice. Ton message apparaît dans son panneau admin avec ton nom d'utilisateur et l'e-mail de ton compte, pour qu'elle puisse te répondre. 5 messages par jour maximum.",
+  contactSub: "Écris à l'administratrice.",
   contactSubject: "Objet",
   contactMessage: "Ton message",
   contactSend: "Envoyer le message",
@@ -2038,9 +2175,9 @@ Object.assign(I18N.zh, {
   antiBotLoadFailed: "防機械人問題載入唔到。撳「換一條問題」再試啦。",
   forgotPassword: "忘記密碼？",
   forgotTitle: "忘記密碼？",
-  forgotSub: "輸入你嘅用戶名：你嘅申請會出現喺管理員嘅面板。佢會發一個一次性代碼，寄去你帳戶嘅電郵。",
+  forgotSub: "輸入用戶名。如果自動電郵已開啟，代碼會寄到你電郵；否則由管理員發出。",
   sendResetRequest: "送出申請",
-  resetRequestSent: "申請已記錄。管理員會將一次性代碼寄去你帳戶嘅電郵。",
+  resetRequestSent: "已記錄。如果帳戶存在，代碼會寄出，或者由管理員發出。",
   haveResetCode: "我有代碼",
   resetWithCodeTitle: "用代碼設定新密碼",
   resetCode: "一次性代碼",
@@ -2055,16 +2192,16 @@ Object.assign(I18N.zh, {
   changePasswordBtn: "更改密碼",
   adminMustChange: "第一次管理員登入：而家揀你自己嘅管理員密碼（預設密碼會停用）。之後管理介面就會開啟。",
   adminSetupCode: "一次性設定／恢復代碼",
-  adminSetupCodeHint: "只係第一次喺呢度登入管理員（或者用預設密碼恢復忘記咗嘅管理員密碼）先需要：經 Muse 交俾擁有人嘅代碼。",
+  adminSetupCodeHint: "首次管理員登入，或者用一次性代碼恢復。",
   importGuestProgress: "將我而家嘅訪客進度匯入呢個帳戶",
   welcomeBack: "歡迎返嚟，{x}！",
   accountCreated: "帳戶已建立。歡迎，{x}！",
   passwordsDontMatch: "兩個密碼唔一致。",
   fillRequired: "請先填晒所有必填欄位（*）。",
   ownerResetTitle: "重設管理員密碼（擁有人）",
-  ownerResetSub: "你係呢個 Space 嘅擁有人：可以直接喺呢度設定新嘅管理員密碼，唔可以係預設密碼。",
+  ownerResetSub: "新管理員密碼（唔可以用預設密碼）。",
   ownerResetBtn: "設定管理員密碼",
-  adminResetNote: "管理員帳戶上面冇人可以發代碼：佢嘅密碼只可以由擁有人喺自己嘅 Muse 重設，或者登入時用設定代碼加預設密碼恢復。",
+  adminResetNote: "恢復方法：用 admin 登入，密碼填「admin」加一次性恢復代碼。",
   adminTabUsers: "用戶", usersTitle: "已登記用戶",
   usersSub: "每個學員帳戶：個人資料、進度、管理員權限、重設代碼。刪除帳戶會連進度一齊刪除。",
   registeredUsersCount: "{x} 位已登記用戶",
@@ -2079,6 +2216,28 @@ Object.assign(I18N.zh, {
   dismissRequest: "忽略",
   codeIssuedTitle: "俾 {x} 嘅一次性代碼",
   codeIssuedSub: "只顯示一次，有效 48 小時。寄俾學員（下面有現成電郵可以複製）。",
+  codeEmailedAuto: "已經自動用電郵寄俾學員。",
+  codeNotEmailed: "未有自動寄出（{x}）：請自己寄下面現成嘅電郵，或者喺「用戶」設定自動電郵。",
+  noAvatar: "唔用頭像（用首字母）",
+  chooseAvatarHint: "撳一個頭像：會保存喺你帳戶，喺個人檔案、對決同訊息入面顯示。",
+  emailAutoTitle: "自動寄一次性代碼電郵",
+  emailAutoHint: "必須用已驗證寄件人：Brevo（一個已驗證地址，唔使域名）或者 Resend（已驗證域名，SPF/DKIM）。唔可以用虛構寄件人。",
+  emailProvider: "供應商",
+  emailProviderNone: "冇 — 只用手動代碼",
+  emailFromName: "寄件人名稱",
+  emailFrom: "已驗證嘅寄件地址",
+  emailApiKey: "供應商 API 金鑰",
+  emailApiKeyHint: "只寫入：加密保存，永遠唔會再顯示。留空就保留已保存嘅金鑰。",
+  emailApiKeySet: "已經保存咗金鑰。",
+  emailConfigSave: "保存自動電郵設定",
+  emailConfigSaved: "自動電郵設定已保存。",
+  emailConfigEnv: "呢個部署係用 Worker secrets 設定嘅：請喺嗰邊修改。",
+  emailConfigOn: "自動電郵已開啟（{x}，由 {y} 寄出）。",
+  emailConfigOff: "自動電郵未開啟：代碼要手動發。",
+  emailTest: "寄一封測試電郵",
+  emailTestSent: "測試電郵已寄去 {x}。睇吓收件箱（同垃圾郵件）。",
+  emailTestFailed: "測試被拒絕：{x}",
+  emailClearKey: "移除已保存嘅 API 金鑰",
   copyEmailText: "複製電郵", copied: "已複製！",
   emailSubjectReset: "你嘅密碼重設代碼 — My Cantonese Materials",
   emailBodyReset: "{username} 你好，\n\n呢個係你喺 My Cantonese Materials 設定新密碼嘅一次性代碼：{code}\n\n打開個 app，去個人檔案 → 忘記密碼？ → 我有代碼，輸入用戶名、呢個代碼同新密碼。代碼有效 48 小時，只可以用一次。\n\nLam",
@@ -2092,7 +2251,7 @@ Object.assign(I18N.zh, {
   retryBtn: "再試",
   contactBtn: "聯絡",
   contactTitle: "聯絡管理員",
-  contactSub: "寫訊息俾管理員 Lam。你嘅訊息會連同用戶名同帳戶電郵出現喺佢嘅管理面板，方便佢回覆你。每日最多 5 個訊息。",
+  contactSub: "寫俾管理員。",
   contactSubject: "主題",
   contactMessage: "你嘅訊息",
   contactSend: "送出訊息",
@@ -2278,6 +2437,28 @@ function avatarHTML(name,avatar,cls){
       +'" alt="" width="256" height="256" loading="lazy" decoding="async">';
   return '<span class="avatar-initial '+(cls||"")+'" aria-hidden="true">'
     +esc((name||"?").trim().charAt(0).toUpperCase()||"?")+"</span>";
+}
+/* Avatar selection (Lam, 2027-01-01: "Il manque fonctionnalité
+   sélection Avatar"): the same picker at registration and in the
+   Profile, 16 portraits plus "no avatar" (initial). The choice is
+   persisted per account (profiles.avatar; admin: saved prefs) and
+   shown in Profile, duels and Admin messages. dataAttr names the
+   buttons for the binding context (register form vs profile). */
+function avatarPickerHTML(selected,dataAttr){
+  var none='<button type="button" class="avatar-choice avatar-none" '
+    +dataAttr+'="-1" aria-pressed="'+(selected<0)+'" aria-label="'
+    +esc(t("noAvatar"))+'" title="'+esc(t("noAvatar"))+'">'
+    +'<span class="avatar-initial avatar-none-initial" aria-hidden="true">?</span></button>';
+  return '<div class="avatar-picker"><p class="avatar-picker-title">'
+    +esc(t("chooseAvatar"))+'</p><p class="form-note">'
+    +esc(t("chooseAvatarHint"))+'</p>'
+    +'<div class="avatar-grid" role="group" aria-label="'
+    +esc(t("chooseAvatar"))+'">'+none
+    +AVATARS.map(function(src,i){
+      return '<button type="button" class="avatar-choice" '+dataAttr+'="'+i
+        +'" aria-pressed="'+(selected===i)+'" aria-label="'
+        +esc(t("avatarAlt",{n:i+1}))+'"><img src="'+src+'" alt="" width="256" height="256" loading="lazy" decoding="async"></button>';
+    }).join("")+"</div></div>";
 }
 /* Kawaii lesson illustration: one scene per lesson, depicting that
    lesson's own dialogue (see lesson-images.ts). Admin-added lessons
@@ -5128,9 +5309,10 @@ function gameCefrLabel(kind){
    built-in course vocabulary in a stable order, so the seed gives
    both players exactly the same questions and options whatever
    the admin catalogue overlay currently shows. */
-var duelState={loaded:false,loading:false,error:"",me:null,players:[],
-  duels:[],stats:{played:0,wins:0,losses:0,draws:0,pending:0},
-  selectedOpponent:""};
+var duelState={loaded:false,loading:false,error:"",me:null,
+  randomOpponent:null,friends:[],incomingRequests:[],
+  outgoingRequests:[],opponentMode:"random",selectedFriend:"",
+  duels:[],stats:{played:0,wins:0,losses:0,draws:0,pending:0}};
 var duelLoadSeq=0;
 function duelCurrentUser(){
   return (typeof currentUser!=="undefined"&&currentUser)?currentUser:null;
@@ -5187,6 +5369,81 @@ function duelDate(iso){
 function duelScoreText(score,timeMs){
   if(score===null||score===undefined) return t("duelsWaitingScore");
   return score+"/10 · "+duelSeconds(timeMs);
+}
+/* Opponent presentation (Lam, 2027-01-01): "Your opponent is..."
+   [Avatar][Username][Gender badge][Nationality badge]. Admin
+   accounts never appear here (server-side pool). */
+function opponentBadgesHTML(player){
+  var html="";
+  if(player&&player.gender)
+    html+='<span class="opponent-badge">'+esc(genderLabel(player.gender))+"</span>";
+  if(player&&player.nationality)
+    html+='<span class="opponent-badge">'
+      +esc(nationalityName(player.nationality))+"</span>";
+  return html;
+}
+function opponentCardHTML(player){
+  return '<div class="opponent-card">'
+    +avatarHTML(player.username,player.avatar,"duel-avatar opponent-avatar")
+    +'<span class="opponent-main"><b>'+esc(player.username)+"</b>"
+    +'<span class="opponent-badges">'+opponentBadgesHTML(player)
+    +"</span></span></div>";
+}
+function friendRowHTML(friend,actions){
+  return '<div class="friend-row">'
+    +avatarHTML(friend.username,friend.avatar,"duel-avatar")
+    +'<span class="opponent-main"><b>'+esc(friend.username)+"</b>"
+    +'<span class="opponent-badges">'+opponentBadgesHTML(friend)
+    +"</span></span>"
+    +'<span class="duel-actions">'+actions+"</span></div>";
+}
+function friendsHTML(){
+  var html='<h4 class="duel-group">'+esc(t("friendsTitle"))+"</h4>"
+    +'<form class="friend-add" id="friend-add-form">'
+    +'<label for="friend-identifier">'+esc(t("friendsAddLabel"))+"</label>"
+    +'<span class="friend-add-row">'
+    +'<input id="friend-identifier" name="identifier" type="text" '
+    +'maxlength="200" autocomplete="off" autocapitalize="none" '
+    +'autocorrect="off" spellcheck="false" required>'
+    +'<button type="submit" class="btn primary" id="friend-add-btn">'
+    +icon("users")+esc(t("friendsAdd"))+"</button></span>"
+    +'<small class="form-note">'+esc(t("friendsAddHint"))+"</small></form>";
+  if(duelState.incomingRequests.length){
+    html+='<h4 class="duel-group">'+esc(t("friendsIncoming"))+"</h4>"
+      +'<div class="duel-list">'
+      +duelState.incomingRequests.map(function(f){
+        return friendRowHTML(f,
+          '<button type="button" class="toolbtn" data-friend-accept="'
+          +esc(f.friendshipId)+'">'+esc(t("friendsAccept"))+"</button>"
+          +'<button type="button" class="toolbtn alt" data-friend-decline="'
+          +esc(f.friendshipId)+'">'+esc(t("friendsDecline"))+"</button>");
+      }).join("")+"</div>";
+  }
+  if(duelState.friends.length){
+    html+='<div class="duel-list">'
+      +duelState.friends.map(function(f){
+        return friendRowHTML(f,
+          '<button type="button" class="toolbtn" data-friend-challenge="'
+          +esc(f.id)+'">'+icon("zap")+esc(t("duelsChallenge"))+"</button>"
+          +'<button type="button" class="toolbtn alt" data-friend-remove="'
+          +esc(f.friendshipId)+'">'+esc(t("friendsRemove"))+"</button>");
+      }).join("")+"</div>";
+  }else{
+    html+='<p class="duel-note">'+esc(t("friendsNone"))+"</p>";
+  }
+  if(duelState.outgoingRequests.length){
+    html+='<h4 class="duel-group">'+esc(t("friendsOutgoing"))+"</h4>"
+      +'<div class="duel-list">'
+      +duelState.outgoingRequests.map(function(f){
+        return friendRowHTML(f,
+          '<span class="duel-status duel-status-waiting">'
+          +esc(t("friendsRequestPending"))+"</span>"
+          +'<button type="button" class="toolbtn alt" data-friend-remove="'
+          +esc(f.friendshipId)+'">'+esc(t("friendsCancelRequest"))
+          +"</button>");
+      }).join("")+"</div>";
+  }
+  return html;
 }
 function duelRowHTML(duel){
   var other=duelOther(duel),outcome=duelOutcome(duel);
@@ -5264,21 +5521,57 @@ function duelsHTML(){
         +"<span><b>"+fmt(stats.pending)+"</b> "+esc(t("duelsStatsPending"))+"</span>"
         +"</p>";
     }
-    if(duelState.players.length){
-      html+='<div class="duel-challenge"><label for="duel-opponent">'
-        +esc(t("duelsChooseOpponent"))+'</label>'
-        +'<select id="duel-opponent" aria-label="'
-        +esc(t("duelsChooseOpponent"))+'">'
-        +duelState.players.map(function(p){
-          return '<option value="'+esc(p.id)+'"'
-            +(duelState.selectedOpponent===p.id?" selected":"")+">"
-            +esc(p.username)+(p.isAdmin?" ("+esc(t("admin"))+")":"")
-            +"</option>";
-        }).join("")+"</select>"
-        +'<button type="button" class="btn primary" id="duel-challenge-btn">'
-        +icon("zap")+esc(t("duelsChallenge"))+"</button></div>";
+    var isAdminUser=Boolean(user.isAdmin||user.isSuperAdmin);
+    if(isAdminUser){
+      html+='<p class="duel-note">'+esc(t("duelsAdminHidden"))+"</p>";
     }else{
-      html+='<p class="duel-note">'+esc(t("duelsNoOpponent"))+"</p>";
+      /* Default: random opponent. Friend choice only when the
+         friend list is not empty. */
+      if(duelState.friends.length){
+        html+='<div class="duel-mode" role="group" aria-label="'
+          +esc(t("duelsYourOpponentIs"))+'">'
+          +'<button type="button" class="toolbtn'
+          +(duelState.opponentMode==="random"?"":" alt")
+          +'" id="duel-mode-random" aria-pressed="'
+          +String(duelState.opponentMode==="random")+'">'
+          +icon("shuffle")+esc(t("duelsRandomOpponent"))+"</button>"
+          +'<button type="button" class="toolbtn'
+          +(duelState.opponentMode==="friend"?"":" alt")
+          +'" id="duel-mode-friend" aria-pressed="'
+          +String(duelState.opponentMode==="friend")+'">'
+          +icon("users")+esc(t("duelsChooseFriend"))+"</button></div>";
+      }
+      if(duelState.opponentMode==="friend"&&duelState.friends.length){
+        var chosen=duelState.friends.filter(function(f){
+          return f.id===duelState.selectedFriend;
+        })[0]||duelState.friends[0];
+        html+='<p class="duel-opponent-title">'
+          +esc(t("duelsYourOpponentIs"))+"</p>"
+          +opponentCardHTML(chosen)
+          +'<div class="duel-challenge"><label for="duel-friend">'
+          +esc(t("duelsChooseFriend"))+'</label>'
+          +'<select id="duel-friend" aria-label="'
+          +esc(t("duelsChooseFriend"))+'">'
+          +duelState.friends.map(function(f){
+            return '<option value="'+esc(f.id)+'"'
+              +(chosen.id===f.id?" selected":"")+">"
+              +esc(f.username)+"</option>";
+          }).join("")+"</select>"
+          +'<button type="button" class="btn primary" id="duel-challenge-btn">'
+          +icon("zap")+esc(t("duelsChallenge"))+"</button></div>";
+      }else if(duelState.randomOpponent){
+        html+='<p class="duel-opponent-title">'
+          +esc(t("duelsYourOpponentIs"))+"</p>"
+          +opponentCardHTML(duelState.randomOpponent)
+          +'<div class="duel-challenge-actions">'
+          +'<button type="button" class="btn primary" id="duel-challenge-btn">'
+          +icon("zap")+esc(t("duelsChallenge"))+"</button>"
+          +'<button type="button" class="toolbtn alt" id="duel-reroll-btn">'
+          +icon("shuffle")+esc(t("duelsAnotherOpponent"))+"</button></div>";
+      }else{
+        html+='<p class="duel-note">'+esc(t("duelsNoOpponent"))+"</p>";
+      }
+      html+=friendsHTML();
     }
     var yourTurn=duelState.duels.filter(function(d){
       return d.status==="open"&&duelMyScore(d)===null;
@@ -5330,14 +5623,18 @@ function loadDuels(){
     duelState.loaded=true;
     duelState.error="";
     duelState.me=res.me||null;
-    duelState.players=res.players||[];
+    duelState.randomOpponent=res.randomOpponent||null;
+    duelState.friends=res.friends||[];
+    duelState.incomingRequests=res.incomingRequests||[];
+    duelState.outgoingRequests=res.outgoingRequests||[];
     duelState.duels=res.duels||[];
     duelState.stats=res.stats||duelState.stats;
-    if(!duelState.players.some(function(p){
-      return p.id===duelState.selectedOpponent;
+    if(!duelState.friends.some(function(f){
+      return f.id===duelState.selectedFriend;
     }))
-      duelState.selectedOpponent=duelState.players.length
-        ? duelState.players[0].id : "";
+      duelState.selectedFriend=duelState.friends.length
+        ? duelState.friends[0].id : "";
+    if(!duelState.friends.length) duelState.opponentMode="random";
     refreshDuelsBox();
     refreshBadgesBox();
     return res;
@@ -5360,23 +5657,111 @@ function bindDuels(box){
     refresh.disabled=true;
     loadDuels();
   });
-  var select=box.querySelector("#duel-opponent");
-  if(select) select.addEventListener("change",function(){
-    duelState.selectedOpponent=this.value;
-  });
-  var challenge=box.querySelector("#duel-challenge-btn");
-  if(challenge) challenge.addEventListener("click",function(){
-    var opponentId=select?select.value:duelState.selectedOpponent;
+  function challengeOpponent(opponentId,btn){
     if(!opponentId) return;
-    challenge.disabled=true;
+    if(btn) btn.disabled=true;
     services.createDuel(opponentId).then(function(res){
       var name=res.duel&&res.duel.opponent
         ? res.duel.opponent.username : "";
       toast(t(res.created?"duelsCreated":"duelsAlready",{x:name}));
       return loadDuels();
     }).catch(function(err){
-      challenge.disabled=false;
+      if(btn) btn.disabled=false;
       toast(String((err&&err.message)||err||t("genericError")));
+    });
+  }
+  var modeRandom=box.querySelector("#duel-mode-random");
+  if(modeRandom) modeRandom.addEventListener("click",function(){
+    duelState.opponentMode="random"; refreshDuelsBox();
+  });
+  var modeFriend=box.querySelector("#duel-mode-friend");
+  if(modeFriend) modeFriend.addEventListener("click",function(){
+    duelState.opponentMode="friend"; refreshDuelsBox();
+  });
+  var friendSelect=box.querySelector("#duel-friend");
+  if(friendSelect) friendSelect.addEventListener("change",function(){
+    duelState.selectedFriend=this.value; refreshDuelsBox();
+  });
+  var challenge=box.querySelector("#duel-challenge-btn");
+  if(challenge) challenge.addEventListener("click",function(){
+    var opponentId=duelState.opponentMode==="friend"
+      ? duelState.selectedFriend
+      : (duelState.randomOpponent?duelState.randomOpponent.id:"");
+    challengeOpponent(opponentId,challenge);
+  });
+  var reroll=box.querySelector("#duel-reroll-btn");
+  if(reroll) reroll.addEventListener("click",function(){
+    reroll.disabled=true;
+    var current=duelState.randomOpponent
+      ? duelState.randomOpponent.id : "";
+    services.randomDuelOpponent(current).then(function(res){
+      duelState.randomOpponent=res.randomOpponent||null;
+      refreshDuelsBox();
+    }).catch(function(err){
+      reroll.disabled=false;
+      toast(String((err&&err.message)||err||t("genericError")));
+    });
+  });
+  var friendForm=box.querySelector("#friend-add-form");
+  if(friendForm) friendForm.addEventListener("submit",function(ev){
+    ev.preventDefault();
+    var input=box.querySelector("#friend-identifier");
+    var identifier=input?String(input.value||"").trim():"";
+    if(!identifier) return;
+    var btn=box.querySelector("#friend-add-btn");
+    if(btn) btn.disabled=true;
+    services.sendFriendRequest(identifier).then(function(){
+      /* Neutral answer whatever happened server-side: no account
+         enumeration, no email ever shown. */
+      toast(t("friendsRequestSentNeutral"));
+      return loadDuels();
+    }).catch(function(err){
+      if(btn) btn.disabled=false;
+      toast(String((err&&err.message)||err||t("genericError")));
+    });
+  });
+  box.querySelectorAll("[data-friend-accept]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      btn.disabled=true;
+      services.respondFriendRequest(btn.dataset.friendAccept,true)
+        .then(function(){ toast(t("friendsAccepted")); return loadDuels(); })
+        .catch(function(err){
+          btn.disabled=false;
+          toast(String((err&&err.message)||err||t("genericError")));
+        });
+    });
+  });
+  box.querySelectorAll("[data-friend-decline]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      btn.disabled=true;
+      services.respondFriendRequest(btn.dataset.friendDecline,false)
+        .then(function(){ toast(t("friendsDeclined")); return loadDuels(); })
+        .catch(function(err){
+          btn.disabled=false;
+          toast(String((err&&err.message)||err||t("genericError")));
+        });
+    });
+  });
+  box.querySelectorAll("[data-friend-challenge]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      challengeOpponent(btn.dataset.friendChallenge,btn);
+    });
+  });
+  box.querySelectorAll("[data-friend-remove]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      var isCancel=btn.textContent===t("friendsCancelRequest");
+      if(!isCancel&&btn.dataset.confirm!=="1"){
+        btn.dataset.confirm="1";
+        btn.textContent=t("friendsRemoveConfirm");
+        return;
+      }
+      btn.disabled=true;
+      services.removeFriend(btn.dataset.friendRemove)
+        .then(function(){ toast(t("friendsRemoved")); return loadDuels(); })
+        .catch(function(err){
+          btn.disabled=false;
+          toast(String((err&&err.message)||err||t("genericError")));
+        });
     });
   });
   box.querySelectorAll("[data-duel-play]").forEach(function(btn){
@@ -8118,7 +8503,7 @@ function renderMusic(){
         +(exists?"":'<div class="lyrics-actions">'
           +bingLyricsBtn(currentTitle,currentArtist,"btn light")
           +"</div>")
-        +'<p class="sub">'+esc(t("lyricsOwnerOnly"))+"</p></div>";
+        +"</div>";
       return;
     }
     var showForm=exists||lyricsAddOpenFor===currentVideoId;
@@ -10446,6 +10831,13 @@ function authFormsHTML(){
       +'<p class="form-note">'+esc(t("passwordRule"))+"</p>"
       +'<label>'+esc(t("confirmPassword"))+' *<input name="confirm" type="password" required maxlength="200" autocomplete="new-password"></label>'
       +personalInfoFieldsHTML(null)
+      /* Avatar chosen at registration, saved on the account
+         (editable later in the Profile). */
+      +avatarPickerHTML(
+        typeof lessonPrefs.avatar==="number"?lessonPrefs.avatar:-1,
+        "data-register-avatar")
+      +'<input type="hidden" name="avatar" value="'
+      +(typeof lessonPrefs.avatar==="number"?lessonPrefs.avatar:-1)+'">'
       +(guestHasProgress()
         ? '<label class="checkline"><input type="checkbox" name="importGuest" checked> '
           +esc(t("importGuestProgress"))+"</label>" : "")
@@ -10519,6 +10911,17 @@ function bindAuthForms(el){
   }
   var register = $("register-form");
   if(register){
+    register.querySelectorAll("[data-register-avatar]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var choice=+btn.dataset.registerAvatar;
+        var hidden=register.querySelector("[name='avatar']");
+        if(hidden) hidden.value=String(choice);
+        register.querySelectorAll("[data-register-avatar]").forEach(function(b){
+          b.setAttribute("aria-pressed",
+            String(+b.dataset.registerAvatar===choice));
+        });
+      });
+    });
     register.addEventListener("submit", function(ev){
       ev.preventDefault();
       var fd = new FormData(register);
@@ -10541,8 +10944,10 @@ function bindAuthForms(el){
         birthDate: String(fd.get("birthDate") || ""),
         nationality: String(fd.get("nationality") || ""),
         email: String(fd.get("email") || ""),
-        avatar: typeof lessonPrefs.avatar === "number"
-          ? lessonPrefs.avatar : -1,
+        avatar: (function(){
+          var picked=parseInt(String(fd.get("avatar")||"-1"),10);
+          return isNaN(picked)?-1:Math.max(-1,Math.min(15,picked));
+        })(),
         challengeId: captcha.challengeId,
         challengeAnswer: captcha.challengeAnswer,
         importState: fd.get("importGuest") ? currentSnapshot() : undefined,
@@ -10572,7 +10977,12 @@ function bindAuthForms(el){
               +'<p class="form-note">'+esc(t("adminPasswordRule"))+"</p>"
               +'<p class="form-error" id="owner-reset-error" role="alert" hidden></p>'
               +'<div class="form-actions"><button class="btn primary" type="button" id="owner-reset-btn">'
-              +esc(t("ownerResetBtn"))+"</button></div></div>";
+              +esc(t("ownerResetBtn"))+"</button></div>"
+              +"<h3>"+esc(t("ownerRecoveryTitle"))+"</h3>"
+              +'<p class="form-note">'+esc(t("ownerRecoverySub"))+"</p>"
+              +'<div class="form-actions"><button class="btn" type="button" id="owner-recovery-btn">'
+              +esc(t("ownerRecoveryBtn"))+"</button></div>"
+              +'<div id="owner-recovery-slot" role="status"></div></div>';
             labelInputs(slot);
             $("owner-reset-btn").addEventListener("click", function(){
               services.resetAdminPasswordByOwner(
@@ -10582,6 +10992,40 @@ function bindAuthForms(el){
                 authView = "signin";
                 renderMySpace();
               }).catch(function(err){
+                var errEl = $("owner-reset-error");
+                if(errEl){
+                  errEl.textContent = String((err && err.message) || err);
+                  errEl.hidden = false;
+                }
+              });
+            });
+            $("owner-recovery-btn").addEventListener("click", function(){
+              var btn = $("owner-recovery-btn");
+              btn.disabled = true;
+              services.generateAdminRecoveryCode().then(function(res){
+                var slot2 = $("owner-recovery-slot");
+                var when = res.expiresAt;
+                try{
+                  when = new Date(res.expiresAt).toLocaleString(
+                    lang==="fr"?"fr-FR":lang==="zh"?"zh-HK":"en-US");
+                }catch(e){}
+                if(slot2){
+                  slot2.innerHTML = '<p class="recovery-code"><b>'
+                    +esc(res.code)+"</b></p>"
+                    +'<p class="form-note">'
+                    +esc(t("ownerRecoveryExpires",{x:when}))+"</p>"
+                    +'<div class="form-actions"><button class="btn" type="button" id="owner-recovery-copy">'
+                    +esc(t("ownerRecoveryCopy"))+"</button></div>";
+                  $("owner-recovery-copy").addEventListener("click", function(){
+                    if(navigator.clipboard&&navigator.clipboard.writeText)
+                      navigator.clipboard.writeText(res.code).then(function(){
+                        toast(t("ownerRecoveryCopied"));
+                      }).catch(function(){});
+                  });
+                }
+                btn.disabled = false;
+              }).catch(function(err){
+                btn.disabled = false;
                 var errEl = $("owner-reset-error");
                 if(errEl){
                   errEl.textContent = String((err && err.message) || err);
@@ -10741,6 +11185,9 @@ function issuedCodeHTML(){
   return '<div class="edit-form issued-code"><h3>'
     +esc(t("codeIssuedTitle", {x: issued.username}))+"</h3>"
     +'<p class="form-note">'+esc(t("codeIssuedSub"))+"</p>"
+    +'<p class="form-note">'+esc(issued.emailSent
+      ? t("codeEmailedAuto")
+      : t("codeNotEmailed",{x:issued.emailError||"not_configured"}))+"</p>"
     +'<p class="issued-code-value">'+esc(issued.code)+"</p>"
     +'<label>'+esc(t("email"))
     +'<textarea id="issued-email-text" rows="9" readonly>'
@@ -10822,6 +11269,45 @@ function loadAdminUsers(){
       +'<p class="form-error" role="alert" hidden></p>'
       +'<div class="form-actions"><button class="btn primary" type="submit">'
       +esc(t("saveAdminEmail"))+"</button></div></form>";
+    var cfg=res.emailConfig||{provider:"none",fromEmail:"",fromName:"",
+      configured:false,apiKeySet:false,source:"none"};
+    html += '<form class="edit-form auth-form" id="admin-email-config-form"><h3>'
+      +esc(t("emailAutoTitle"))+'</h3><p class="form-note">'
+      +esc(t("emailAutoHint"))+"</p>"
+      +'<p class="form-note"><b>'+esc(cfg.configured
+        ? t("emailConfigOn",{x:cfg.provider,y:cfg.fromEmail})
+        : t("emailConfigOff"))+"</b>"
+      +(cfg.source==="env" ? " "+esc(t("emailConfigEnv")) : "")
+      +(cfg.apiKeySet ? " "+esc(t("emailApiKeySet")) : "")+"</p>"
+      +'<label>'+esc(t("emailProvider"))
+      +'<select name="provider"'+(cfg.source==="env"?" disabled":"")+'>'
+      +'<option value="none"'+(cfg.provider==="none"?" selected":"")+">"
+      +esc(t("emailProviderNone"))+"</option>"
+      +'<option value="brevo"'+(cfg.provider==="brevo"?" selected":"")
+      +">Brevo</option>"
+      +'<option value="resend"'+(cfg.provider==="resend"?" selected":"")
+      +">Resend</option></select></label>"
+      +'<label>'+esc(t("emailFromName"))
+      +'<input name="fromName" maxlength="80" value="'
+      +esc(cfg.fromName||"My Cantonese Materials")+'"></label>'
+      +'<label>'+esc(t("emailFrom"))
+      +'<input name="fromEmail" type="email" maxlength="200" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="do-not-reply@your-verified-domain / verified sender" value="'
+      +esc(cfg.fromEmail||"")+'"></label>'
+      +'<label>'+esc(t("emailApiKey"))
+      +'<input name="apiKey" type="password" maxlength="300" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="'
+      +esc(cfg.apiKeySet?"••••••••":"")+'"></label>'
+      +'<p class="form-note">'+esc(t("emailApiKeyHint"))+"</p>"
+      +(cfg.apiKeySet&&cfg.source!=="env"
+        ? '<label class="checkline"><input type="checkbox" name="clearApiKey"> '
+          +esc(t("emailClearKey"))+"</label>" : "")
+      +'<p class="form-error" role="alert" hidden></p>'
+      +'<p class="form-note" id="email-config-status" role="status"></p>'
+      +'<div class="form-actions">'
+      +(cfg.source==="env" ? "" :
+        '<button class="btn primary" type="submit">'
+        +esc(t("emailConfigSave"))+"</button>")
+      +'<button class="btn light" type="button" id="email-test-btn">'
+      +esc(t("emailTest"))+"</button></div></form>";
     box.innerHTML = html;
     labelInputs(box);
     bindAdminUsers(box);
@@ -10910,6 +11396,37 @@ function bindAdminUsers(box){
         .catch(function(err){ formError(emailForm, err); });
     });
   }
+  var configForm = $("admin-email-config-form");
+  if(configForm){
+    configForm.addEventListener("submit", function(ev){
+      ev.preventDefault();
+      var fd = new FormData(configForm);
+      services.adminSaveEmailConfig({
+        provider: String(fd.get("provider") || "none"),
+        fromEmail: String(fd.get("fromEmail") || ""),
+        fromName: String(fd.get("fromName") || ""),
+        apiKey: String(fd.get("apiKey") || ""),
+        clearApiKey: !!fd.get("clearApiKey"),
+      }).then(function(){
+        toast(t("emailConfigSaved"));
+        loadAdminUsers();
+      }).catch(function(err){ formError(configForm, err); });
+    });
+    var testBtn = $("email-test-btn");
+    if(testBtn) testBtn.addEventListener("click", function(){
+      testBtn.disabled = true;
+      services.adminTestEmail("").then(function(res){
+        testBtn.disabled = false;
+        var status = $("email-config-status");
+        if(status) status.textContent = res.sent
+          ? t("emailTestSent",{x:res.to})
+          : t("emailTestFailed",{x:res.error||""});
+      }).catch(function(err){
+        testBtn.disabled = false;
+        formError(configForm, err);
+      });
+    });
+  }
 }
 
 /* ================= Admin → Messages (restored) =================
@@ -10951,6 +11468,7 @@ function loadAdminMessages(){
             .filter(Boolean).join(" · ");
           return '<div class="admin-row message-row'
             +(m.isRead?"":" message-unread")+'">'
+            +avatarHTML(m.username, m.avatar, "user-avatar")
             +'<span class="admin-row-main"><b>'+esc(m.subject)
             +' <span class="badge voice">'
             +esc(t(m.isRead?"messageRead":"messageUnread"))+"</span>"
@@ -11040,15 +11558,13 @@ function renderMySpace(){
     +'<div class="myspace-stats"><span>'+icon("star")+"<b>"+fmt(xp)+"</b> XP</span>"
     +"<span>"+esc(t("levelLabel"))+" <b>"+level()+"</b></span>"
     +"<span>"+icon("check")+"<b>"+dc+"/"+total+"</b> "+esc(t("statLessons"))+"</span></div>"
+    /* Avatar picker right under the account forms — it used to
+       sit below the badges, easy to miss (Lam, 2027-01-01).
+       Hidden while the registration form is open: that form has
+       its own picker. */
+    +((currentUser||authView!=="register")
+      ? avatarPickerHTML(learner.avatar,"data-avatar") : "")
     +'<div id="badges-box">'+badgesHTML()+"</div>"
-    +'<div class="avatar-picker"><p class="avatar-picker-title">'
-    +esc(t("chooseAvatar"))+'</p><div class="avatar-grid" role="group" aria-label="'
-    +esc(t("chooseAvatar"))+'">'
-    +AVATARS.map(function(src,i){
-      return '<button type="button" class="avatar-choice" data-avatar="'+i
-        +'" aria-pressed="'+(learner.avatar===i)+'" aria-label="'
-        +esc(t("avatarAlt",{n:i+1}))+'"><img src="'+src+'" alt="" width="256" height="256" loading="lazy" decoding="async"></button>';
-    }).join("")+"</div></div>"
     +"</div></section></div>";
   el.innerHTML=html;
   labelInputs(el);
@@ -11061,8 +11577,10 @@ function renderMySpace(){
       lessonPrefs.avatar=choice;
       learner.avatar=choice;
       persist();
-      if(currentUser && currentUser.id!=="admin"){
+      if(currentUser){
         currentUser.avatar=choice;
+        /* Persisted per account (admin included: its avatar is
+           saved server-side with its account preferences). */
         services.updateProfileInfo({
           gender: currentUser.gender || "",
           birthDate: currentUser.birthDate || "",

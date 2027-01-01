@@ -90,6 +90,87 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
+/* Long-scroll navigation (Lam, 2027-01-01: "optimiser défilement
+   haut bas pour les longs scrolls"): discreet floating top/bottom
+   buttons, only on pages taller than ~1.8 screens, each shown only
+   when it has somewhere to go. They sit above the lesson footer
+   bar and the toast, below modals, with 44px touch targets and
+   smooth scrolling (instant under prefers-reduced-motion). */
+function ScrollNav() {
+  const [state, setState] = useState({ top: false, bottom: false });
+  /* The Muse shell scrolls inside the SDK root container, not the
+     window (on Cloudflare the window scrolls): follow whichever
+     element actually scrolls. */
+  const scroller = (): HTMLElement =>
+    document.querySelector<HTMLElement>("[data-generated-space-root]") ??
+    (document.scrollingElement as HTMLElement) ??
+    document.documentElement;
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const el = scroller();
+      const height = Math.max(el.scrollHeight, document.documentElement.scrollHeight);
+      const view = el.clientHeight || window.innerHeight;
+      const y = Math.max(el.scrollTop, window.scrollY);
+      const long = height > view * 1.8;
+      setState({
+        top: long && y > 400,
+        bottom: long && y + view < height - 400,
+      });
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(update);
+    };
+    update();
+    document.addEventListener("scroll", onScroll, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", onScroll);
+    const timer = window.setInterval(update, 1500);
+    return () => {
+      document.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onScroll);
+      window.clearInterval(timer);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, []);
+  if (!state.top && !state.bottom) return null;
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)")
+    .matches
+    ? ("auto" as const)
+    : ("smooth" as const);
+  const go = (top: number) => {
+    scroller().scrollTo({ top, behavior });
+    window.scrollTo({ top, behavior });
+  };
+  return (
+    <div className="scroll-nav">
+      {state.top ? (
+        <button
+          type="button"
+          className="scroll-nav-btn"
+          aria-label="Back to top / Retour en haut / 返回頂部"
+          onClick={() => go(0)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      ) : null}
+      {state.bottom ? (
+        <button
+          type="button"
+          className="scroll-nav-btn"
+          aria-label="Go to bottom / Aller en bas / 去到底部"
+          onClick={() => go(scroller().scrollHeight)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function App() {
   const stateQuery = useQuery({
     queryKey: ["learner-state"],
@@ -214,6 +295,7 @@ export function App() {
       }) => api.resetPasswordWithCode(args),
       resetAdminPasswordByOwner: (newPassword: string) =>
         api.resetAdminPasswordByOwner({ newPassword }),
+      generateAdminRecoveryCode: () => api.generateAdminRecoveryCode({}),
       adminListProfiles: () => api.adminListProfiles({ authToken: tok() }),
       adminDeleteProfile: (profileId: string) =>
         api.adminDeleteProfile({ authToken: tok(), profileId }),
@@ -223,6 +305,16 @@ export function App() {
         api.adminIssueResetCode({ authToken: tok(), profileId }),
       adminSaveEmail: (email: string) =>
         api.adminSaveEmail({ authToken: tok(), email }),
+      adminSaveEmailConfig: (config: {
+        provider: "none" | "brevo" | "resend";
+        fromEmail: string;
+        fromName: string;
+        apiKey: string;
+        clearApiKey: boolean;
+      }) =>
+        api.adminSaveEmailConfig({ authToken: tok(), ...config }),
+      adminTestEmail: (to: string) =>
+        api.adminTestEmail({ authToken: tok(), to }),
       adminDismissResetRequest: (requestId: string) =>
         api.adminDismissResetRequest({ authToken: tok(), requestId }),
       sendContactMessage: (args: {
@@ -242,6 +334,14 @@ export function App() {
           action,
         }),
       listDuels: () => api.listDuels({ authToken: tok() }),
+      randomDuelOpponent: (excludeId: string) =>
+        api.randomDuelOpponent({ authToken: tok(), excludeId }),
+      sendFriendRequest: (identifier: string) =>
+        api.sendFriendRequest({ authToken: tok(), identifier }),
+      respondFriendRequest: (friendshipId: string, accept: boolean) =>
+        api.respondFriendRequest({ authToken: tok(), friendshipId, accept }),
+      removeFriend: (friendshipId: string) =>
+        api.removeFriend({ authToken: tok(), friendshipId }),
       createDuel: (opponentId: string) =>
         api.createDuel({ authToken: tok(), opponentId }),
       submitDuelScore: (duelId: string, score: number, timeMs: number) =>
@@ -610,6 +710,7 @@ export function App() {
         <div className="wrap" id="footer"></div>
       </footer>
       <div className="toast" id="toast" role="status"></div>
+      <ScrollNav />
     </>
   );
 }

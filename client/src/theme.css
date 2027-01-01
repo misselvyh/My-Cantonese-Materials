@@ -2400,6 +2400,33 @@ html[data-theme="masculine-light"] .lessoncard .licon{border-radius:12px}
 .avatar-choice:hover{border-color:var(--line)}
 .avatar-choice[aria-pressed="true"]{border-color:var(--rose);
   box-shadow:0 4px 14px color-mix(in srgb,var(--rose) 30%,transparent)}
+.avatar-none{display:inline-flex;align-items:center;justify-content:center;
+  aspect-ratio:1;background:var(--card)}
+.avatar-none-initial{width:100%;height:100%;font-size:20px;border:none}
+.message-row .user-avatar{width:44px;height:44px}
+.message-row .avatar-initial{width:44px;height:44px;display:inline-flex;
+  align-items:center;justify-content:center}
+/* Long-scroll top/bottom navigation: floating, discreet, above the
+   lesson footer bar and toast, below modals (z 80) and toast (90).
+   Theme variables keep it right in light/dark and feminine/
+   masculine themes. */
+.scroll-nav{position:fixed;right:14px;z-index:55;display:flex;
+  flex-direction:column;gap:8px;
+  bottom:calc(92px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+.scroll-nav-btn{width:44px;height:44px;border-radius:999px;
+  border:1px solid var(--line);cursor:pointer;
+  background:color-mix(in srgb,var(--card) 88%,transparent);
+  color:var(--ink);box-shadow:var(--shadow-sm,0 4px 14px rgba(0,0,0,.14));
+  display:inline-flex;align-items:center;justify-content:center;
+  backdrop-filter:blur(8px);opacity:.92}
+.scroll-nav-btn svg{width:22px;height:22px}
+.scroll-nav-btn:hover,.scroll-nav-btn:focus-visible{opacity:1;
+  border-color:var(--rose);color:var(--rose-d)}
+html[data-theme="masculine"] .scroll-nav-btn,
+html[data-theme="masculine-light"] .scroll-nav-btn{border-radius:14px}
+@media (prefers-reduced-motion:reduce){
+  .scroll-nav-btn{transition:none}
+}
 /* Music tab: embedded YouTube playlist player */
 .music-player{border-radius:24px;overflow:hidden;border:1px solid var(--line);
   box-shadow:var(--shadow);background:#000;aspect-ratio:16/9;max-width:860px}
@@ -2951,6 +2978,38 @@ button.badges-next{cursor:pointer;min-height:56px}
 .duel-status-draw{background:var(--plum-soft);color:var(--plum)}
 .duel-actions{display:flex;gap:8px;flex-wrap:wrap}
 .duel-refresh{margin:14px 0 0}
+/* Random opponent + friends (2027-01-01) */
+.duel-mode{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.duel-opponent-title{font-size:17px;font-weight:800;color:var(--ink);
+  margin:0 0 8px}
+.opponent-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  background:var(--bg);border:1px solid var(--line);border-radius:18px;
+  padding:14px 16px;margin:0 0 12px}
+.opponent-avatar{width:64px;height:64px;font-size:24px}
+.opponent-main{flex:1 1 160px;min-width:0;display:flex;
+  flex-direction:column;gap:5px}
+.opponent-main b{color:var(--ink);font-size:17px;overflow-wrap:anywhere}
+.opponent-badges{display:flex;gap:6px;flex-wrap:wrap}
+.opponent-badge{font-size:12.5px;font-weight:800;border-radius:999px;
+  padding:4px 11px;background:var(--rose-soft,var(--bg2));
+  color:var(--rose-d,var(--ink));border:1px solid var(--line)}
+.duel-challenge-actions{display:flex;gap:10px;flex-wrap:wrap;
+  align-items:center;margin:0 0 6px}
+.friend-add{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.friend-add label{font-weight:800;color:var(--ink)}
+.friend-add-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.friend-add-row input{flex:1 1 200px;min-width:0;min-height:50px;
+  border:1.5px solid var(--line);border-radius:14px;background:var(--bg);
+  color:var(--ink);padding:0 14px;font-size:16px;font-weight:600}
+.friend-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  background:var(--bg);border:1px solid var(--line);border-radius:18px;
+  padding:12px 14px}
+.recovery-code{font-size:22px;letter-spacing:.06em;color:var(--ink);
+  background:var(--bg);border:1.5px dashed var(--line);
+  border-radius:14px;padding:14px;text-align:center;
+  overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+body.theme-masculine .opponent-card,body.theme-masculine .friend-row,
+body.theme-masculine .recovery-code{border-radius:14px}
 .duel-vs{display:flex;align-items:center;gap:9px;font-weight:800;
   color:var(--ink);margin:12px 0 0;flex-wrap:wrap}
 html[data-theme="masculine"] .duel-box,

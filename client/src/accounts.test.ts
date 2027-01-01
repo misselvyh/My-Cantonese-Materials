@@ -249,8 +249,8 @@ describe("user accounts restored", () => {
     // explicit asynchronous wording in the three languages.
     expect(legacy).toContain('id="duels-box"');
     expect(legacy).toContain("function loadDuels");
-    expect(legacy).toContain("not a live simultaneous game");
-    expect(legacy).toContain("pas une partie en direct simultanée");
+    expect(legacy).toContain("Same 10 questions, each in your own time");
+    expect(legacy).toContain("Mêmes 10 questions, chacun à son rythme");
     expect(legacy).toContain("function duelQuestions");
     expect(legacy).toContain("badgeCatDuels");
     // Server-side guards: signed-in session, admin is a participant,
@@ -315,5 +315,127 @@ describe("user accounts restored", () => {
     expect(legacy).toContain('if(v==="admin"&&!isAdmin)');
     expect(legacy).toContain("u.isSuperAdmin ? \"\" :");
     expect(legacy).toContain('t("superAdmin")');
+  });
+
+  test("avatar selection at registration and in Profile (Lam, 2027-01-01)", () => {
+    // "Il manque fonctionnalité sélection Avatar": one picker in
+    // the registration form (hidden field submitted with the
+    // account) and in the Profile (above the badges), persisted
+    // per account incl. the admin account, shown in duels and
+    // Admin messages.
+    expect(legacy).toContain("function avatarPickerHTML");
+    expect(legacy).toContain('"data-register-avatar"');
+    expect(legacy).toContain('name="avatar"');
+    expect(legacy).toContain('avatarPickerHTML(learner.avatar,"data-avatar")');
+    expect(legacy).toContain('t("noAvatar")');
+    expect(actions).toContain("avatar: args.avatar");
+    expect(actions).toContain("await saveAdminAvatar(ctx, args.avatar)");
+    expect(actions).toContain("avatar: await adminAvatar(ctx)");
+    expect(actions).toContain("avatarById.get(row.profileId)");
+    expect(legacy).toContain('avatarHTML(m.username, m.avatar, "user-avatar")');
+  });
+
+  test("automatic one-time-code email, no fake sender (Lam, 2027-01-01)", () => {
+    // "Automatisation envoi one-time code ? (via un email non
+    // existant ou mail type do-not-reply ?)": real provider send
+    // (Brevo single verified sender / Resend verified domain),
+    // configurable in Admin -> Users or Worker secrets, key
+    // encrypted + write-only, manual admin code as fallback.
+    for (const name of ["adminSaveEmailConfig", "adminTestEmail"]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    expect(actions).toContain("https://api.brevo.com/v3/smtp/email");
+    expect(actions).toContain("https://api.resend.com/emails");
+    expect(actions).toContain("email_provider_v1");
+    expect(actions).toContain("apiKeyEnc");
+    expect(actions).toContain("not_configured");
+    expect(actions).toContain("issueResetCodeForProfile");
+    expect(legacy).toContain('id="admin-email-config-form"');
+    expect(legacy).toContain('t("emailAutoHint")');
+    // No provider key or invented sender hardcoded anywhere.
+    expect(actions).not.toMatch(/xkeysib-[A-Za-z0-9]/);
+    expect(actions).not.toMatch(/re_[A-Za-z0-9]{16,}/);
+    expect(actions).not.toContain("do-not-reply@my-cantonese");
+  });
+
+  test("long-scroll top/bottom navigation (Lam, 2027-01-01)", () => {
+    // "optimiser défilement haut bas pour les longs scrolls":
+    // floating buttons only on long pages, smooth scroll,
+    // reduced-motion respected.
+    expect(app).toContain("function ScrollNav");
+    expect(app).toContain("Back to top");
+    expect(app).toContain("Go to bottom");
+    expect(app).toContain("prefers-reduced-motion");
+  });
+
+  test("random opponent, admins hidden, friends by username/email (Lam, 2027-01-01)", () => {
+    for (const name of [
+      "randomDuelOpponent",
+      "sendFriendRequest",
+      "respondFriendRequest",
+      "removeFriend",
+    ]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    // Admin/promoted accounts are never eligible opponents and
+    // the full learner list is no longer exposed to the client.
+    expect(actions).toContain("function eligibleOpponents");
+    expect(actions).toContain("!p.isAdmin");
+    expect(actions).toContain("randomOpponentFor");
+    expect(actions).not.toContain("players: duelPlayerSchema.array()");
+    expect(legacy).not.toContain("duelState.players");
+    expect(legacy).not.toContain('id="duel-opponent"');
+    // "Your opponent is..." + avatar/username/gender/nationality
+    // badges in the three languages; friend choice only when the
+    // friend list is not empty.
+    expect(legacy).toContain("Your opponent is...");
+    expect(legacy).toContain("Ton adversaire est...");
+    expect(legacy).toContain("你嘅對手係...");
+    expect(legacy).toContain("function opponentBadgesHTML");
+    expect(legacy).toContain("genderLabel(player.gender)");
+    expect(legacy).toContain("nationalityName(player.nationality)");
+    expect(legacy).toContain("duelState.friends.length");
+    expect(legacy).toContain('id="friend-add-form"');
+    // Friends: email lookup by hash only, neutral response, no
+    // email field in the friend view, schema + migrations.
+    expect(actions).toContain("schema.profiles.emailKey");
+    expect(actions).toContain("friendSchema");
+    expect(schema).toContain("export const friendships");
+    const friendMigration =
+      migrations[migrationNames.findIndex((n) => n.startsWith("0030"))] ?? "";
+    expect(friendMigration).toContain("CREATE TABLE IF NOT EXISTS friendships");
+    expect(actions).toContain("friendships: friendshipRows.map");
+    expect(actions).toContain("delete(schema.friendships)");
+  });
+
+  test("one-time super-admin recovery code (Lam, 2027-01-01)", () => {
+    // Owner-only generation in Muse, hash-only storage, expiry,
+    // single use; Cloudflare secret alternative; static setup
+    // code demoted to first-configuration only.
+    expect(actions).toContain("generateAdminRecoveryCode: defineAction");
+    expect(app).toContain("api.generateAdminRecoveryCode");
+    expect(legacy).toContain("services.generateAdminRecoveryCode");
+    expect(actions).toContain("ADMIN_RECOVERY_TTL_MS");
+    expect(actions).toContain("consumeAdminCode");
+    expect(actions).toContain("__MCM_ADMIN_RECOVERY__");
+    expect(actions).toContain("admin.isDefault === 1,");
+    expect(actions).not.toContain("validSetupCode");
+    const worker = readFileSync(
+      join(root, "cloudflare/worker/index.ts"), "utf8");
+    expect(worker).toContain("ADMIN_RECOVERY_CODE");
+    const wrangler = readFileSync(
+      join(root, "cloudflare/wrangler.toml"), "utf8");
+    expect(wrangler).toContain("wrangler secret put ADMIN_RECOVERY_CODE");
+    expect(legacy).toContain('id="owner-recovery-btn"');
+    // Succinct descriptions only (Lam, 2027-01-01): no verbose
+    // permission/owner/Muse explanations in the interface.
+    expect(legacy).not.toContain("Only the owner of this Space");
+    expect(legacy).not.toContain("Seule la propriétaire de cet Espace");
+    expect(legacy).not.toContain("her own Muse");
+    expect(legacy).not.toContain("dans son Muse");
   });
 });
