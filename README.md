@@ -96,7 +96,13 @@ est visible dans l'Admin.
 Admin → Sauvegarde : export **sélectif par sections** (leçons,
 vocabulaire, playlist, paroles, réglages/notes, comptes avec
 progression) et restauration sélective, sans écraser le reste.
-C'est aussi le moyen de migrer les données entre environnements.
+La section paroles contient chaque chanson en entier : paroles
+originales, transcription jyutping, traductions EN/FR/中文, notes
+du professeur (avec région Canton/Hong Kong), vocabulaire associé,
+métadonnées (videoId, titre, artiste) et modifications manuelles
+de l'admin ; la restauration (fusion ou remplacement) les
+réimporte sans perte. C'est aussi le moyen de migrer les données
+entre environnements.
 
 ## Options
 
@@ -108,7 +114,11 @@ C'est aussi le moyen de migrer les données entre environnements.
   l'appareil.
 - **NMT local** HY-MT1.5-1.8B (ONNX) : non inclus, téléchargé à la
   demande depuis l'admin (~1,4 Go, désactivé par défaut) ; seul le
-  runtime WASM est versionné.
+  runtime WASM est versionné. Le téléchargement passe par le Worker
+  (`/api/nmt-model/…`, même origine, reprise par Range) plutôt que
+  directement depuis le navigateur vers Hugging Face, et le cache
+  est propre à chaque adresse web : après un changement d'adresse,
+  re-télécharger le modèle sur la nouvelle adresse.
 
 ## Logo et assets
 
