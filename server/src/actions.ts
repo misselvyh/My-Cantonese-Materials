@@ -4600,7 +4600,7 @@ export const Actions = {
 
   adminExportBackup: defineAction({
     description:
-      "Admin only: exports a selective backup of the app — only the sections chosen in `sections` (lessons, vocabulary, playlist, lyrics, extra settings/cultural notes, users) are included, the rest are omitted entirely. The user accounts section (learner profiles with personal information, password hashes, roles and saved progress, plus the admin account, contact messages, duels and friendships) is included for a super-admin only: a plain admin's export carries no account credentials or personal information. No API keys are ever exported. Keep the file private. The client merges in the built-in lessons, vocabulary and playlist snapshot for the chosen sections before downloading the JSON file.",
+      "Admin only: exports a selective backup of the app — only the sections chosen in `sections` (lessons, vocabulary, playlist, lyrics, extra settings/cultural notes, users) are included, the rest are omitted entirely. The lyrics section carries each song in full: videoId/title/artist metadata, original lyrics text, and the complete stored annotation per language (EN/FR/中文 per-line characters, jyutping transcription, translation, teacher note with Canton/Hong Kong region, confidence/path/manual-edit flags, and associated vocabulary). The user accounts section (learner profiles with personal information, password hashes, roles and saved progress, plus the admin account, contact messages, duels and friendships) is included for a super-admin only: a plain admin's export carries no account credentials or personal information. No API keys are ever exported. Keep the file private. The client merges in the built-in lessons, vocabulary and playlist snapshot for the chosen sections before downloading the JSON file.",
     request: z.object({
       authToken: authTokenSchema,
       sections: backupSectionsSchema.default({
@@ -4839,7 +4839,7 @@ export const Actions = {
 
   adminImportBackup: defineAction({
     description:
-      "Admin only: restores a backup file previously exported from this app (lessons, vocabulary, playlist, lyrics, module settings, cultural notes, contact messages and duels). The user accounts section (accounts, roles, password hashes, progress) is restored for a super-admin only — for a plain admin it is skipped with a warning, since only a super-admin may delete or re-role accounts. Mode merge upserts what the file contains and keeps everything else; mode replace first deletes the selected sections' current data (for users: every learner account, never the admin account itself).",
+      "Admin only: restores a backup file previously exported from this app (lessons, vocabulary, playlist, lyrics with their jyutping transcriptions, EN/FR/中文 translations, teacher notes, associated vocabulary and manual admin edits, module settings, cultural notes, contact messages and duels) — lyrics annotations are re-imported verbatim in both merge and replace mode. The user accounts section (accounts, roles, password hashes, progress) is restored for a super-admin only — for a plain admin it is skipped with a warning, since only a super-admin may delete or re-role accounts. Mode merge upserts what the file contains and keeps everything else; mode replace first deletes the selected sections' current data (for users: every learner account, never the admin account itself).",
     request: z.object({
       authToken: authTokenSchema,
       mode: z.enum(["merge", "replace"]).default("merge"),
