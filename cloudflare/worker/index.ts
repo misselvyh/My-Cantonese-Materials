@@ -92,20 +92,30 @@ function json(body: unknown, status = 200): Response {
 }
 
 /* ---------------- D1 schema self-repair ----------------
- * Once per isolate, before the first action/blob request: create
- * any missing table and add any missing column in place (see
+ * Before the first action/blob request of an isolate: create any
+ * missing table and add any missing column in place (see
  * schema.ts). This repairs a D1 database created by an earlier
  * export — e.g. one without the `admin_account` table, which broke
  * the super-admin sign-in — without touching existing rows, even
- * if the migrations step was skipped. A failure is not cached, so
- * the next request retries. */
-let schemaReady: Promise<void> | null = null;
-function ensureDbSchema(env: Env): Promise<void> {
-  schemaReady ??= ensureSchema(env.DB).catch((error: unknown) => {
-    schemaReady = null;
-    throw error;
-  });
-  return schemaReady;
+ * if the migrations step was skipped.
+ *
+ * NEVER cache the repair promise at module level (Lam,
+ * 2027-01-02): with the handle_cross_request_promise_resolution
+ * compatibility flag (default at this compatibility_date), a
+ * promise created by one request can only settle in that request.
+ * The previous `schemaReady ??= ensureSchema(...)` handed later
+ * requests a promise that could never settle — sign-in and the
+ * lyrics badges hung or failed right after each deploy, making
+ * restored lyrics look erased while they sat intact in D1. Only
+ * a synchronous boolean is shared between requests; every request
+ * that still needs the repair creates and awaits its OWN promise
+ * (ensureSchema is idempotent and concurrency-safe). A failure
+ * leaves the boolean false, so the next request retries. */
+let schemaRepaired = false;
+async function ensureDbSchema(env: Env): Promise<void> {
+  if (schemaRepaired) return;
+  await ensureSchema(env.DB);
+  schemaRepaired = true;
 }
 
 /* ---------------- Blob storage (generated-voice audio) ---------------- */

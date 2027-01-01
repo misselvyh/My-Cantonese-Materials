@@ -31,6 +31,12 @@ export interface D1PreparedLike {
 }
 export interface D1Like {
   prepare(sql: string): D1PreparedLike;
+  /** D1 batch: many statements in one round trip. Optional so
+   * test doubles can stay minimal; ensureSchema falls back to
+   * sequential runs without it. */
+  batch?(
+    statements: D1PreparedLike[],
+  ): Promise<{ results?: Record<string, unknown>[] }[]>;
 }
 
 interface TableDef {
@@ -455,23 +461,81 @@ const INDEXES = [
 
 /** Create any missing table and add any missing column, in place.
  * Idempotent; safe to run on a fresh, current, or outdated
- * database. Index creation is best-effort (a legacy database with
- * duplicate usernames must not block sign-in over a unique index). */
+ * database, and safe to run concurrently from two requests (a
+ * duplicate-column ALTER from the loser is ignored). Index
+ * creation is best-effort (a legacy database with duplicate
+ * usernames must not block sign-in over a unique index).
+ *
+ * Batched (2027-01-02): the sequential version cost ~50 D1 round
+ * trips on every cold isolate — seconds on the first request
+ * after each deploy, long enough for lyrics badges / sign-in to
+ * look broken. CREATEs go in one batch, PRAGMAs in a second,
+ * missing-column ALTERs in a third. Existing rows are never
+ * touched: every statement is CREATE … IF NOT EXISTS or
+ * ALTER … ADD COLUMN. */
 export async function ensureSchema(db: D1Like): Promise<void> {
-  for (const [table, def] of Object.entries(TABLES)) {
-    await db.prepare(def.create).run();
-    const { results } = await db
-      .prepare(`PRAGMA table_info(${table})`)
-      .all<{ name: string }>();
-    const present = new Set(results.map((r) => r.name));
+  const entries = Object.entries(TABLES);
+  const runAll = async (statements: D1PreparedLike[]) => {
+    if (!statements.length) return;
+    if (db.batch) {
+      await db.batch(statements);
+      return;
+    }
+    for (const statement of statements) await statement.run();
+  };
+
+  await runAll(entries.map(([, def]) => db.prepare(def.create)));
+
+  let pragmaResults: { name: string }[][];
+  if (db.batch) {
+    const batched = await db.batch(
+      entries.map(([table]) => db.prepare(`PRAGMA table_info(${table})`)),
+    );
+    pragmaResults = entries.map(
+      (_, i) => (batched[i]?.results ?? []) as { name: string }[],
+    );
+  } else {
+    pragmaResults = [];
+    for (const [table] of entries) {
+      const { results } = await db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all<{ name: string }>();
+      pragmaResults.push(results);
+    }
+  }
+
+  const alters: D1PreparedLike[] = [];
+  entries.forEach(([table, def], i) => {
+    const present = new Set((pragmaResults[i] ?? []).map((r) => r.name));
     for (const [column, definition] of Object.entries(def.columns)) {
       if (!present.has(column)) {
-        await db
-          .prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
-          .run();
+        alters.push(
+          db.prepare(
+            `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`,
+          ),
+        );
+      }
+    }
+  });
+  try {
+    await runAll(alters);
+  } catch (error) {
+    /* Two cold requests repairing at once: the loser gets
+     * "duplicate column name". That means the column now exists —
+     * exactly what we wanted — so only that error is swallowed,
+     * and the ALTERs are retried one by one to surface any real
+     * failure. */
+    if (!/duplicate column/i.test(String(error))) throw error;
+    for (const alter of alters) {
+      try {
+        await alter.run();
+      } catch (retryError) {
+        if (!/duplicate column/i.test(String(retryError)))
+          throw retryError;
       }
     }
   }
+
   for (const index of INDEXES) {
     try {
       await db.prepare(index).run();
