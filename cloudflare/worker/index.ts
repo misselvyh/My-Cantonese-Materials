@@ -49,6 +49,35 @@ export interface Env {
   AI_API_KEY?: string;
   AI_BASE_URL?: string;
   AI_MODEL?: string;
+  /** Optional automatic one-time-code email (password reset),
+   * alternative to configuring it in Admin → Users. Set as Worker
+   * secrets (never committed):
+   *   npx wrangler secret put BREVO_API_KEY    (or RESEND_API_KEY)
+   *   EMAIL_PROVIDER = "brevo" | "resend", EMAIL_FROM = the
+   *   verified sender address, EMAIL_FROM_NAME optional.
+   * The sender must be verified with the provider: Brevo accepts
+   * one verified sender address (no domain needed); Resend needs
+   * a verified domain (SPF/DKIM) to email learners, and only then
+   * can the sender be a do-not-reply@ address on that domain. An
+   * invented / non-existent sender is rejected by providers. */
+  EMAIL_PROVIDER?: string;
+  BREVO_API_KEY?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
+  /** Optional one-time super-admin recovery code, set ONLY as a
+   * Worker secret (never committed, never a public endpoint):
+   *   npx wrangler secret put ADMIN_RECOVERY_CODE
+   * Choose a long random value (e.g. XXXX-XXXX-XXXX-XXXX). Use:
+   * sign in as admin with password "admin" + this code in the
+   * setup-code field; the password resets to the default with a
+   * forced change and the code is consumed — the same secret
+   * value can never be used twice, rotate it for a new code.
+   * Optional ADMIN_RECOVERY_CODE_EXPIRES_AT (ISO date) bounds its
+   * validity. In Muse the owner can instead generate a code
+   * (Profile → Forgot password → admin). */
+  ADMIN_RECOVERY_CODE?: string;
+  ADMIN_RECOVERY_CODE_EXPIRES_AT?: string;
 }
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -255,6 +284,36 @@ async function workersAi(
 /* ---------------- Action dispatch ---------------- */
 
 function makeCtx(env: Env): Ctx {
+  // Hand the optional email secrets to server/src/actions.ts
+  // (identical code in Muse, where this stays unset and the
+  // Admin → Users configuration is used instead).
+  const emailProvider =
+    env.EMAIL_PROVIDER === "brevo" || env.EMAIL_PROVIDER === "resend"
+      ? env.EMAIL_PROVIDER
+      : env.BREVO_API_KEY
+        ? "brevo"
+        : env.RESEND_API_KEY
+          ? "resend"
+          : "";
+  (globalThis as { __MCM_EMAIL_ENV__?: unknown }).__MCM_EMAIL_ENV__ =
+    emailProvider && env.EMAIL_FROM
+      ? {
+          provider: emailProvider,
+          apiKey:
+            emailProvider === "brevo"
+              ? env.BREVO_API_KEY ?? ""
+              : env.RESEND_API_KEY ?? "",
+          fromEmail: env.EMAIL_FROM,
+          fromName: env.EMAIL_FROM_NAME ?? "",
+        }
+      : undefined;
+  (globalThis as { __MCM_ADMIN_RECOVERY__?: unknown }).__MCM_ADMIN_RECOVERY__ =
+    env.ADMIN_RECOVERY_CODE
+      ? {
+          code: env.ADMIN_RECOVERY_CODE,
+          expiresAt: env.ADMIN_RECOVERY_CODE_EXPIRES_AT ?? "",
+        }
+      : undefined;
   const db = drizzle(env.DB as never);
   return {
     viewer: null,

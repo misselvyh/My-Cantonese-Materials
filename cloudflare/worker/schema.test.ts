@@ -91,6 +91,7 @@ describe("Cloudflare D1 schema repair", () => {
       "auth_challenges",
       "contact_messages",
       "duels",
+      "friendships",
       "blob_store",
     ]) {
       expect(tableNames(db)).toContain(table);

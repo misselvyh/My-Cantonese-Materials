@@ -398,6 +398,26 @@ const TABLES: Record<string, TableDef> = {
       updated_at: "INTEGER NOT NULL DEFAULT 0",
     },
   },
+  friendships: {
+    create: `CREATE TABLE IF NOT EXISTS friendships (
+      id TEXT PRIMARY KEY,
+      requester_id TEXT NOT NULL,
+      addressee_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      responded_at INTEGER
+    )`,
+    columns: {
+      id: "TEXT NOT NULL DEFAULT ''",
+      requester_id: "TEXT NOT NULL DEFAULT ''",
+      addressee_id: "TEXT NOT NULL DEFAULT ''",
+      status: "TEXT NOT NULL DEFAULT 'pending'",
+      created_at: "INTEGER NOT NULL DEFAULT 0",
+      updated_at: "INTEGER NOT NULL DEFAULT 0",
+      responded_at: "INTEGER",
+    },
+  },
   blob_store: {
     create: `CREATE TABLE IF NOT EXISTS blob_store (
       key TEXT PRIMARY KEY,
@@ -421,6 +441,8 @@ const INDEXES = [
   "CREATE INDEX IF NOT EXISTS contact_messages_profile_created_idx ON contact_messages (profile_id, created_at)",
   "CREATE INDEX IF NOT EXISTS duels_challenger_idx ON duels (challenger_id, created_at)",
   "CREATE INDEX IF NOT EXISTS duels_opponent_idx ON duels (opponent_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS friendships_requester_idx ON friendships (requester_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS friendships_addressee_idx ON friendships (addressee_id, created_at)",
 ];
 
 /** Create any missing table and add any missing column, in place.
