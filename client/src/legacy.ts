@@ -12,7 +12,7 @@ import gamesSoberImg from "./assets/games-sober.webp";
 import { LESSON_IMAGES, LESSON_IMAGE_FALLBACK, LESSON_IMAGES_SOBER, LESSON_IMAGE_FALLBACK_SOBER } from "./lesson-images";
 import { VOCAB_HERO_IMAGE, VOCAB_HERO_SOBER_IMAGE, VOCAB_THEME_IMAGES, VOCAB_THEME_IMAGES_SOBER, vocabThemeFor } from "./vocab-images";
 import { TEACHER_NOTES, REGION_VOCAB, REGION_CULTURE, LESSON_REGION_LINKS, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
-import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, shouldPauseSpontaneousPlay, shouldResumeInBackground } from "./app-features";
+import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground } from "./app-features";
 import { DEFAULT_MODULE_SETTINGS, PACKAGE_REGISTRY, EXPRESSIONS, normalizeModuleSettings, applyLiteraryJyutping, translateLineOffline, pickCedictGloss, cleanGloss, isBadGloss } from "./offline-modules";
 import { AVATARS } from "./avatars";
 import { PLAYLIST_TRACKS } from "./playlist-data";
@@ -2150,7 +2150,7 @@ Object.assign(I18N.en, {
   grantAdmin: "Make admin", revokeAdmin: "Remove admin rights",
   deleteUser: "Delete the account",
   deleteUserConfirm: "Delete this account and its progress? Tap again to confirm.",
-  issueResetCode: "Issue a reset code",
+  issueResetCode: "Issue code manually",
   resetRequestsTitle: "Password reset requests",
   resetRequestPending: "waiting for a code",
   resetRequestIssued: "code issued, waiting for use",
@@ -2265,7 +2265,7 @@ Object.assign(I18N.fr, {
   grantAdmin: "Donner les droits admin", revokeAdmin: "Retirer les droits admin",
   deleteUser: "Supprimer le compte",
   deleteUserConfirm: "Supprimer ce compte et sa progression ? Touche encore pour confirmer.",
-  issueResetCode: "Émettre un code de réinitialisation",
+  issueResetCode: "Émettre le code manuellement",
   resetRequestsTitle: "Demandes de réinitialisation",
   resetRequestPending: "en attente d'un code",
   resetRequestIssued: "code émis, en attente d'utilisation",
@@ -2380,7 +2380,7 @@ Object.assign(I18N.zh, {
   grantAdmin: "俾管理員權限", revokeAdmin: "取消管理員權限",
   deleteUser: "刪除帳戶",
   deleteUserConfirm: "刪除呢個帳戶同佢嘅進度？再撳一次確認。",
-  issueResetCode: "發重設代碼",
+  issueResetCode: "手動發代碼",
   resetRequestsTitle: "密碼重設申請",
   resetRequestPending: "等緊代碼",
   resetRequestIssued: "代碼已發，等緊使用",
@@ -11971,16 +11971,25 @@ function loadAdminUsers(){
           else if(r.emailStatus==="throttled")
             statusText=t("resetEmailThrottled",{x:r.emailError||""});
           else statusText=t("resetRequestPending");
-          var emailed=!expired&&(r.status==="emailed"||r.emailStatus==="sent");
+          /* Manual fallback (Lam, 2027-01-01): the explicit
+             manual-issuance button exists ONLY on a request whose
+             automatic email failed (or no provider configured).
+             Automatic success (or a throttled resend of an already
+             emailed code) shows no manual action and no code; the
+             server refuses manual issuance in those cases too. */
+          var emailed=r.status==="emailed"||r.emailStatus==="sent";
+          var manual=manualResetCodeAvailable(r);
           return '<div class="admin-row"><span class="admin-row-main"><b>'
             +esc(r.username)+"</b><small>"
             +esc(statusText)
             +" · "+esc(new Date(r.requestedAt).toLocaleString())
             +"</small></span>"
-            +(emailed?""
-              :'<button class="toolbtn" data-issue-code="'+esc(r.profileId)+'">'
+            +(manual
+              ? '<button class="toolbtn" data-issue-code="'+esc(r.profileId)+'">'
                 +esc(t("issueResetCode"))+"</button>"
-                +'<button class="toolbtn alt" data-dismiss-request="'+esc(r.id)+'">'
+              : "")
+            +(emailed&&!expired?""
+              :'<button class="toolbtn alt" data-dismiss-request="'+esc(r.id)+'">'
                 +esc(t("dismissRequest"))+"</button>")
             +"</div>";
         }).join("")+"</div>";
@@ -12032,8 +12041,9 @@ function loadAdminUsers(){
                       +esc(t(p[1]))+"</option>";
                   }).join("")+"</select></label>"
               : "")
-            +'<button class="toolbtn" data-issue-code="'+esc(u.id)+'">'
-            +esc(t("issueResetCode"))+"</button>"
+            /* No manual reset-code button on user rows: manual
+               issuance exists only on a failed automatic send, in
+               the reset-requests list above (Lam, 2027-01-01). */
             +(canDeleteAccount(roleOf(actor),u,actor.id)
               ? '<button class="toolbtn alt" data-delete-user="'+esc(u.id)+'">'
                 +esc(t("deleteUser"))+"</button>"
@@ -12135,7 +12145,13 @@ function bindAdminUsers(box){
         .then(function(res){
           adminState.issuedCode = res;
           loadAdminUsers();
-        }).catch(adminError);
+        }).catch(function(err){
+          /* Refused (e.g. the automatic email succeeded in the
+             meantime): show why and refresh, so the manual button
+             disappears with the new state. */
+          adminError(err);
+          loadAdminUsers();
+        });
     });
   });
   box.querySelectorAll("[data-dismiss-request]").forEach(function(btn){

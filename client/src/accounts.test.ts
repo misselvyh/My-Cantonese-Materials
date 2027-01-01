@@ -473,4 +473,33 @@ describe("roles + automatic one-time code (Lam, 2027-01-01)", () => {
     expect(legacy).toContain("codeEmailedNoDisplay");
     expect(legacy).not.toContain("data-toggle-admin");
   });
+  test("manual code only on failed automatic send (Lam, 2027-01-01)", () => {
+    // "peut être actionné manuellement en cas d'échec d'envoi
+    // automatisé": explicit admin/super-admin action on the
+    // failed request; automatic success refuses manual issuance
+    // server-side and never shows the code.
+    expect(actions).toContain("function manualResetCodeAvailable");
+    expect(actions).toContain("manualResetCodeAvailable(active)");
+    const start = actions.indexOf("adminIssueResetCode: defineAction");
+    const end = actions.indexOf("adminSaveEmailConfig: defineAction");
+    const manual = actions.slice(start, end);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    // Admin or super-admin only (requireAdmin covers both).
+    expect(manual).toContain("await requireAdmin(ctx, args.authToken)");
+    // No request / already emailed: refused, nothing generated.
+    expect(manual).toContain("No password-reset request for this account");
+    expect(manual).toContain(
+      "already emailed automatically to the learner: manual issuance is only available when automatic sending fails");
+    // The manual act itself sends nothing automatically: the code
+    // comes back once with the ready-to-copy email data, and the
+    // original failure trace is preserved on the new row.
+    expect(manual).not.toContain("sendProviderEmail");
+    expect(manual).toContain("emailSent: false");
+    expect(manual).toContain("emailStatus: failureStatus");
+    expect(manual).toContain("profileEmail");
+    // Client mirror drives the single button (failed request row).
+    expect(legacy).toContain("manualResetCodeAvailable(r)");
+    expect(legacy.split('data-issue-code="').length - 1).toBe(1);
+  });
 });

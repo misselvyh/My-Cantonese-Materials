@@ -17,6 +17,7 @@ import {
   firstNoteOccurrences,
   googleDriveFileId,
   isGoogleDriveUrl,
+  manualResetCodeAvailable,
   normalizeNoteContent,
   planVocabMerge,
   playableAudioUrl,
@@ -311,6 +312,51 @@ describe("one-time code automation wiring", () => {
     expect(legacy).toContain("resetRequestEmailed");
     expect(legacy).toContain("codeEmailedNoDisplay");
     expect(legacy).toContain("if(issued.emailSent||!issued.code)");
+  });
+
+  /* Lam, 2027-01-01: "peut être actionné manuellement en cas
+     d'échec d'envoi automatisé" — explicit admin action, only on
+     a failed automatic send. */
+  test("automatic success: no manual action, no code shown", () => {
+    expect(manualResetCodeAvailable(
+      { status: "emailed", emailStatus: "sent" })).toBe(false);
+    expect(manualResetCodeAvailable(
+      { status: "issued", emailStatus: "sent" })).toBe(false);
+    expect(manualResetCodeAvailable(
+      { status: "emailed", emailStatus: "" })).toBe(false);
+    /* Throttled = a code was already emailed: no manual bypass. */
+    expect(manualResetCodeAvailable(
+      { status: "pending", emailStatus: "throttled" })).toBe(false);
+  });
+
+  test("automatic failure / no provider: manual action available", () => {
+    for (const emailStatus of ["failed", "not_configured", "no_email"]) {
+      expect(manualResetCodeAvailable(
+        { status: "pending", emailStatus })).toBe(true);
+      expect(manualResetCodeAvailable(
+        { status: "issued", emailStatus })).toBe(true);
+    }
+    /* Legacy request with no automatic attempt on record. */
+    expect(manualResetCodeAvailable(
+      { status: "pending", emailStatus: "" })).toBe(true);
+    /* Resolved states never reopen the manual path. */
+    for (const status of ["used", "dismissed", "cancelled", "burned"]) {
+      expect(manualResetCodeAvailable(
+        { status, emailStatus: "failed" })).toBe(false);
+    }
+  });
+
+  test("wiring: manual button only on the failed request row", () => {
+    expect(legacy).toContain("manualResetCodeAvailable(r)");
+    /* Exactly one manual-issuance button is rendered (on the
+       reset-request row); user rows no longer carry one. */
+    expect(legacy.split('data-issue-code="').length - 1).toBe(1);
+    expect(legacy).toContain('t("issueResetCode")');
+    expect(legacy).toContain("Issue code manually");
+    expect(legacy).toContain("Émettre le code manuellement");
+    /* The ready-to-copy email panel stays the manual outcome. */
+    expect(legacy).toContain('id="issued-email-text"');
+    expect(legacy).toContain('id="issued-copy"');
   });
 });
 

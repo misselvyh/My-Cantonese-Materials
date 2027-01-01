@@ -400,6 +400,39 @@ export function canSetRole(
   return true;
 }
 
+/* ---------------- One-time code: manual fallback ----------------
+ * Lam, 2027-01-01: "peut être actionné manuellement en cas
+ * d'échec d'envoi automatisé". The manual issuance is an explicit
+ * admin / super-admin action, available ONLY on a reset request
+ * whose automatic email failed (provider refusal, no provider
+ * configured, or no email address on the account) — plus legacy
+ * pending requests with no automatic attempt on record. When the
+ * automatic email succeeded (status "emailed" / emailStatus
+ * "sent") or was throttled because a code was already sent, there
+ * is no manual action and the code is never shown in Admin. The
+ * server enforces the same rule (server/src/actions.ts,
+ * manualResetCodeAvailable); this mirror drives the button. */
+export function manualResetCodeAvailable(request: {
+  status: string;
+  emailStatus: string;
+}): boolean {
+  if (request.status === "emailed" || request.emailStatus === "sent")
+    return false; // automatic send succeeded: no manual action
+  if (request.emailStatus === "throttled") return false;
+  if (
+    request.emailStatus === "failed" ||
+    request.emailStatus === "not_configured" ||
+    request.emailStatus === "no_email"
+  )
+    return request.status === "pending" || request.status === "issued";
+  /* No automatic attempt on record (request predates automation,
+     or a manually issued code): the manual path is the only one. */
+  return (
+    request.emailStatus === "" &&
+    (request.status === "pending" || request.status === "issued")
+  );
+}
+
 /* ---------------- Music: never auto-start ----------------
  * Lam, 2027-01-01: opening Music (or the app) must not launch the
  * playlist. Playback may only begin from an explicit user action
