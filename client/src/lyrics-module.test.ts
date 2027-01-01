@@ -510,3 +510,75 @@ describe("characters toggle + copy button (Lam, 2027-01-01)", () => {
     expect(legacy).toContain("onCopied:function(ok)");
   });
 });
+
+describe("icon-only show/hide toggles (Lam, 2027-01-01)", () => {
+  const data = {
+    exists: true,
+    title: "愛是有限期",
+    artist: "鄧岳章",
+    text: "愛你",
+    lines: [
+      { chars: "愛你", jyut: "ngoi3 nei5", translation: "I love you",
+        note: "literary reading" },
+    ],
+    vocab: [{ chars: "愛", jyut: "ngoi3", meaning: "to love" }],
+  };
+  const theme = readFileSync(join(root, "client/src/theme.css"), "utf8");
+
+  test("every toggle + copy is an SVG icon, no visible text, label kept", () => {
+    const html = lyricsDisplayHTML(
+      data, { ...prefs, lyricsJyut: false }, labels);
+    const row = html.slice(
+      html.indexOf("lyrics-toggles"), html.indexOf("lyrics-lines"));
+    const buttons = [...row.matchAll(/<button[^>]*>(.*?)<\/button>/g)];
+    expect(buttons.length).toBe(6); // 5 layers + copy
+    const icons = new Set<string>();
+    for (const [whole, inner] of buttons) {
+      expect(whole).toContain("lyrics-icon-btn");
+      expect(whole).toContain('aria-label="');
+      expect(whole).toContain('title="');
+      expect(inner).toContain("<svg");
+      expect(inner).toContain('aria-hidden="true"');
+      // icon only: nothing but the svg inside the button
+      expect(inner!.replace(/<svg[\s\S]*?<\/svg>/, "").trim()).toBe("");
+      const icon = /data-lyrics-icon="([^"]+)"/.exec(inner!)![1]!;
+      icons.add(icon);
+    }
+    expect([...icons].sort()).toEqual([
+      "copy", "lyricsChars", "lyricsJyut", "lyricsNotes",
+      "lyricsTrans", "lyricsVocab",
+    ]);
+    // localized labels survive as accessible names
+    expect(row).toContain('aria-label="Chinese characters"');
+    expect(row).toContain('aria-label="Jyutping"');
+    expect(row).toContain('aria-label="Translation"');
+    expect(row).toContain('aria-label="Vocabulary"');
+    expect(row).toContain('aria-label="Teacher&#39;s note"');
+    expect(row).toContain('aria-label="Copy lyrics"');
+    // pressed state still drives show/hide
+    expect(row).toContain(
+      'data-lyrics-pref="lyricsChars" aria-pressed="true"');
+    expect(row).toContain(
+      'data-lyrics-pref="lyricsJyut" aria-pressed="false"');
+    expect(html).not.toContain("lyrics-jyut");
+  });
+
+  test("labels exist in EN / FR / 中文 in the host i18n", () => {
+    for (const s of [
+      "Chinese characters", "Caractères chinois", "漢字",
+      "Copy lyrics", "Copier les paroles", "複製歌詞",
+      "Teacher's note", "Note du professeur", "老師筆記",
+    ]) expect(legacy).toContain(s);
+  });
+
+  test("44px targets, clear active/inactive, copy check feedback", () => {
+    expect(theme).toContain(".lyrics-toggles .lyrics-icon-btn{flex:none;width:44px;height:44px;min-height:44px");
+    expect(theme).toContain('.lyrics-icon-btn[aria-pressed="true"]');
+    expect(theme).toContain('.lyrics-icon-btn[aria-pressed="false"] .lyrics-ic{opacity:.65}');
+    expect(theme).toContain(".lyrics-copy.is-copied");
+    expect(moduleSrc).toContain('copyBtn.classList.add("is-copied")');
+    expect(moduleSrc).toContain('lyricsIconSVG("check")');
+    // same grid/stroke as the app icon set, no emoji in the row
+    expect(moduleSrc).toContain('stroke-width="1.7"');
+  });
+});

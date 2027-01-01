@@ -350,6 +350,40 @@ export function lyricsComplete(data: LyricsDisplayData | null): boolean {
   return ok >= data.lines.length / 2;
 }
 
+/* Show/hide toggles are icon-only (Lam, 2027-01-01): one SVG
+ * pictogram per layer, same 24px grid and 1.7 stroke as the app
+ * icon set in legacy.ts — character strokes (Chinese characters),
+ * letter + sound arcs (jyutping pronunciation), languages
+ * (translation), flashcards (vocabulary), note page (teacher's
+ * note), overlapping sheets (copy). No emoji; the localized label
+ * stays on aria-label + title. */
+const LYRICS_ICON_PATHS: Record<keyof LyricsDisplayPrefs | "copy" | "check", string> = {
+  lyricsChars:
+    '<path d="M5 4.5h14M12 4.5V8M7.5 8h9v6.5h-9zM12 14.5V20M8 20h8"/>',
+  lyricsJyut:
+    '<path d="M3.5 19.5 8 6.5l4.5 13M5.2 15h5.6"/><path d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10"/>',
+  lyricsTrans:
+    '<path d="M4 6h9M8.5 4v2c0 4-2.5 7.5-5 9.5M6 9.5c1.2 2.8 3.8 5.4 7 6.5M12.5 20l4.5-9 4.5 9M14.2 16.5h5.6"/>',
+  lyricsVocab:
+    '<rect x="7" y="5" width="13" height="15" rx="2"/><path d="M4 16.5v-11A1.5 1.5 0 0 1 5.5 4H17"/><path d="M10.5 10h6M10.5 13.5h4"/>',
+  lyricsNotes:
+    '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9.5 12h5.5M9.5 15.5h4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="m4.5 12.5 5 5L19.5 7"/>',
+};
+
+export function lyricsIconSVG(
+  name: keyof LyricsDisplayPrefs | "copy" | "check",
+): string {
+  return (
+    '<svg class="ic lyrics-ic" data-lyrics-icon="' +
+    name +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    LYRICS_ICON_PATHS[name] +
+    "</svg>"
+  );
+}
+
 export function lyricsDisplayHTML(
   data: LyricsDisplayData | null,
   prefs: LyricsDisplayPrefs,
@@ -448,19 +482,25 @@ export function lyricsDisplayHTML(
     toggles
       .map(
         ([key, label]) =>
-          '<button type="button" class="toggle" data-lyrics-pref="' +
+          '<button type="button" class="toggle lyrics-icon-btn" data-lyrics-pref="' +
           key +
           '" aria-pressed="' +
           String(!!prefs[key]) +
-          '">' +
+          '" aria-label="' +
           escHtml(label) +
+          '" title="' +
+          escHtml(label) +
+          '">' +
+          lyricsIconSVG(key) +
           "</button>",
       )
       .join("") +
-    '<button type="button" class="toggle lyrics-copy" data-lyrics-copy aria-label="' +
+    '<button type="button" class="toggle lyrics-icon-btn lyrics-copy" data-lyrics-copy aria-label="' +
+    escHtml(labels.copyLyrics) +
+    '" title="' +
     escHtml(labels.copyLyrics) +
     '">' +
-    escHtml(labels.copyLyrics) +
+    lyricsIconSVG("copy") +
     "</button></div>" +
     (lyricsComplete(data)
       ? ""
@@ -571,6 +611,16 @@ export function mountLyricsDisplay(
       void copyTextToClipboard(
         lyricsCopyText(data, prefs, callbacks.header),
       ).then((ok) => {
+        /* Visual confirmation on the icon itself (check mark,
+           highlighted) for a moment, on top of the host toast. */
+        if (ok) {
+          copyBtn.classList.add("is-copied");
+          copyBtn.innerHTML = lyricsIconSVG("check");
+          window.setTimeout(() => {
+            copyBtn.classList.remove("is-copied");
+            copyBtn.innerHTML = lyricsIconSVG("copy");
+          }, 1600);
+        }
         if (callbacks.onCopied) callbacks.onCopied(ok);
       });
     });
