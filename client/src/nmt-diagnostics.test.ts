@@ -6,11 +6,17 @@
 import { describe, expect, test } from "bun:test";
 import {
   NMT_EXCERPT_LINES,
+  beginNmtDiagnosticRun,
   buildNmtDiagnosticReport,
   classifyNmtSkipReason,
   clearNmtTrace,
+  finishNmtDiagnosticRun,
+  loadNmtDiagnosticRun,
   loadNmtTrace,
+  nmtDiagnosticNeedsRun,
   recordNmtTrace,
+  summarizeNmtDiagnosticRun,
+  type NmtDiagnosticState,
   type NmtTraceLine,
 } from "./nmt-diagnostics";
 import { nmtTimeouts } from "./nmt";
@@ -25,7 +31,7 @@ function fakeStorage() {
   };
 }
 
-const line = (path: string): NmtTraceLine => ({
+const line = (path: string, extra: Partial<NmtTraceLine> = {}): NmtTraceLine => ({
   at: "2027-01-01T12:00:00.000Z",
   source: "銀幕上那對伴侶 幾經給愛情愚弄",
   target: "en",
@@ -40,6 +46,25 @@ const line = (path: string): NmtTraceLine => ({
   nmt_skip_reason: path === "NMT" ? "" : "timeout_first_token",
   nmt_error: path === "NMT" ? "" : "timeout_first_token_2000ms",
   translation: "On the screen…",
+  ...extra,
+});
+
+const installedState = (
+  downloadedAt: string | null = "2027-01-01T22:50:00.000Z",
+): NmtDiagnosticState => ({
+  runtimeEnabled: true,
+  runtimeEnabledMirror: true,
+  timeoutMs: 15000,
+  confidenceThreshold: -1.5,
+  model: {
+    state: "installed",
+    downloadedBytes: 1414912441,
+    downloadedAt,
+    missingFiles: [],
+    error: "",
+  },
+  tokenizer: { state: "installed", missingFiles: [], error: "" },
+  webgpu: { available: true, adapter: true, device: "webgpu", error: "" },
 });
 
 describe("excerpt lines", () => {
@@ -139,7 +164,13 @@ describe("diagnostic report", () => {
       webgpuAvailable: true,
       webgpuAdapter: true,
     });
-    expect(report.trace[0]?.timeout_ms).toBe(60000);
+    /* No explicit run metadata: the lone history line is NOT
+       presented as a current result. */
+    expect(report.currentRun.ran).toBe(false);
+    expect(report.currentRun.status).toBe("not_run");
+    expect(report.trace).toEqual([]);
+    expect(report.historyTrace).toHaveLength(1);
+    expect(report.historyTrace[0]?.timeout_ms).toBe(60000);
   });
 });
 
@@ -153,5 +184,110 @@ describe("toggle persistence", () => {
     const reloaded = normalizeModuleSettings(saved);
     expect(reloaded.nmt.enabled).toBe(true);
     expect(reloaded.nmt.confidenceThreshold).toBe(-1.2);
+  });
+});
+
+describe("current run vs history (Lam, 2027-01-02 export)", () => {
+  test("installed model + only pre-install history = no current run", () => {
+    /* Her export: state installed, 200 trace lines all from
+       before installation, all model_not_installed, zero NMT. */
+    const history = Array.from({ length: 200 }, (_, i) =>
+      line(i % 3 ? "IMPROVED_RULES" : "LOW_CONFIDENCE", {
+        at: "2027-01-01T22:35:36.000Z",
+        nmt_skip_reason: "model_not_installed",
+        nmt_error: "model_not_installed: missing from cache: config.json",
+      }),
+    );
+    const report = buildNmtDiagnosticReport(installedState(null), history, null);
+    expect(report.questions.modelInstalled).toBe(true);
+    expect(report.currentRun.ran).toBe(false);
+    expect(report.currentRun.status).toBe("not_run");
+    expect(report.currentRun.criterion.met).toBeNull();
+    expect(report.currentRun.note).toContain("No diagnostic run");
+    expect(report.trace).toEqual([]);
+    expect(report.historyTrace).toHaveLength(200);
+    expect(nmtDiagnosticNeedsRun(installedState(null), history, null)).toBe(true);
+  });
+
+  test("a replayed run is separated, timestamped and scored 4/5", () => {
+    const storage = fakeStorage();
+    const meta = beginNmtDiagnosticRun(
+      "button", storage, new Date("2027-01-02T00:10:00.000Z"));
+    const paths = ["NMT", "NMT", "TRANSLATION_MEMORY", "NMT", "IMPROVED_RULES"];
+    const runLines = paths.map((path, i) =>
+      line(path, {
+        at: `2027-01-02T00:10:0${i}.000Z`,
+        run_id: meta.runId,
+        run_started_at: meta.startedAt,
+        source: NMT_EXCERPT_LINES[i]?.source,
+      }));
+    const history = [line("IMPROVED_RULES", {
+      at: "2027-01-01T22:35:36.000Z",
+      nmt_skip_reason: "model_not_installed",
+    })];
+    finishNmtDiagnosticRun(meta, 5, "", storage,
+      new Date("2027-01-02T00:11:00.000Z"));
+    const loaded = loadNmtDiagnosticRun(storage);
+    const report = buildNmtDiagnosticReport(
+      installedState(), [...history, ...runLines], loaded);
+    expect(report.currentRun.ran).toBe(true);
+    expect(report.currentRun.isCurrent).toBe(true);
+    expect(report.currentRun.startedAt).toBe("2027-01-02T00:10:00.000Z");
+    expect(report.currentRun.completedLines).toBe(5);
+    expect(report.currentRun.passCount).toBe(4);
+    expect(report.currentRun.criterion).toEqual(
+      { required: 4, total: 5, met: true });
+    expect(report.trace).toHaveLength(5);
+    expect(report.trace.every((l) => l.run_id === meta.runId)).toBe(true);
+    expect(report.historyTrace).toHaveLength(1);
+    expect(nmtDiagnosticNeedsRun(
+      installedState(), [...history, ...runLines], loaded)).toBe(false);
+  });
+
+  test("a run predating the installation is stale, never current", () => {
+    const storage = fakeStorage();
+    const meta = beginNmtDiagnosticRun(
+      "button", storage, new Date("2027-01-01T22:35:00.000Z"));
+    const runLines = NMT_EXCERPT_LINES.map((l) =>
+      line("IMPROVED_RULES", {
+        run_id: meta.runId, run_started_at: meta.startedAt,
+        source: l.source, nmt_skip_reason: "model_not_installed",
+      }));
+    finishNmtDiagnosticRun(meta, 5, "", storage,
+      new Date("2027-01-01T22:36:00.000Z"));
+    const { currentRun, historyTrace } = summarizeNmtDiagnosticRun(
+      installedState("2027-01-01T23:03:00.000Z"), runLines,
+      loadNmtDiagnosticRun(storage));
+    expect(currentRun.ran).toBe(false);
+    expect(currentRun.status).toBe("stale");
+    expect(currentRun.note).toContain("predates the current model installation");
+    expect(currentRun.lines).toEqual([]);
+    expect(historyTrace).toHaveLength(5);
+  });
+
+  test("incomplete/failed run: criterion undecided, lines kept apart", () => {
+    const storage = fakeStorage();
+    const meta = beginNmtDiagnosticRun(
+      "download", storage, new Date("2027-01-02T00:20:00.000Z"));
+    const runLines = [line("NMT", { run_id: meta.runId })];
+    finishNmtDiagnosticRun(meta, 1, "worker died", storage,
+      new Date("2027-01-02T00:21:00.000Z"));
+    const report = buildNmtDiagnosticReport(
+      installedState(), runLines, loadNmtDiagnosticRun(storage));
+    expect(report.currentRun.status).toBe("failed");
+    expect(report.currentRun.completedLines).toBe(1);
+    expect(report.currentRun.criterion.met).toBeNull();
+    expect(report.currentRun.note).toContain("worker died");
+    expect(nmtDiagnosticNeedsRun(
+      installedState(), runLines, loadNmtDiagnosticRun(storage))).toBe(true);
+  });
+
+  test("clearing the trace also clears the run metadata", () => {
+    const storage = fakeStorage();
+    beginNmtDiagnosticRun("button", storage);
+    recordNmtTrace(line("NMT"), storage);
+    clearNmtTrace(storage);
+    expect(loadNmtTrace(storage)).toEqual([]);
+    expect(loadNmtDiagnosticRun(storage)).toBeNull();
   });
 });

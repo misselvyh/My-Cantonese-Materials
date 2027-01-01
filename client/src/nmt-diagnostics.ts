@@ -33,6 +33,12 @@ export type NmtSkipReason =
 
 export interface NmtTraceLine {
   at: string; // ISO timestamp, device clock
+  /** Set only for lines produced by an explicit diagnostic run
+   *  (the 5 excerpt lines replayed at click time). Historical
+   *  lines recorded before this field existed have no run id and
+   *  must never be presented as a current diagnostic result. */
+  run_id?: string;
+  run_started_at?: string;
   source: string;
   target: string;
   /** Real path taken: TRANSLATION_MEMORY / NMT / IMPROVED_RULES /
@@ -84,6 +90,34 @@ export function classifyNmtSkipReason(error: string): NmtSkipReason {
 
 export const NMT_TRACE_KEY = "cantonese-nmt-trace-v1";
 export const NMT_TRACE_MAX = 200;
+export const NMT_DIAGNOSTIC_RUN_KEY = "cantonese-nmt-diagnostic-run-v1";
+
+/** Metadata of the last explicit diagnostic run (the 5 excerpt
+ *  lines replayed when the admin clicks the diagnostic button,
+ *  or automatically right after the model download completes).
+ *  Kept apart from the trace ring buffer so an export can say
+ *  honestly "no diagnostic run has happened" instead of dressing
+ *  up old history as a current result — Lam's 2027-01-02 export
+ *  mixed a freshly installed model with 200 pre-install trace
+ *  lines and no post-install run at all. */
+export interface NmtDiagnosticRunMeta {
+  runId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: "running" | "completed" | "failed";
+  expectedLines: number;
+  completedLines: number;
+  error: string;
+  /** "button" | "download" | "after_install" */
+  trigger: string;
+}
+
+export function createNmtDiagnosticRunId(
+  now: Date = new Date(),
+  random: number = Math.random(),
+): string {
+  return `diag-${now.getTime().toString(36)}-${Math.floor(random * 1e9).toString(36)}`;
+}
 
 interface TraceStorage {
   getItem(key: string): string | null;
@@ -133,9 +167,85 @@ export function clearNmtTrace(
 ): void {
   try {
     storage?.removeItem(NMT_TRACE_KEY);
+    /* The run metadata goes with the trace: a cleared device
+       must not keep claiming a current run whose lines are gone. */
+    storage?.removeItem(NMT_DIAGNOSTIC_RUN_KEY);
   } catch {
     /* ignore */
   }
+}
+
+export function loadNmtDiagnosticRun(
+  storage: TraceStorage | null = defaultStorage(),
+): NmtDiagnosticRunMeta | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(NMT_DIAGNOSTIC_RUN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as NmtDiagnosticRunMeta;
+    return parsed && typeof parsed.runId === "string" && parsed.startedAt
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveNmtDiagnosticRun(
+  meta: NmtDiagnosticRunMeta,
+  storage: TraceStorage | null,
+): NmtDiagnosticRunMeta {
+  if (storage) {
+    try {
+      storage.setItem(NMT_DIAGNOSTIC_RUN_KEY, JSON.stringify(meta));
+    } catch {
+      /* best-effort, like the trace itself */
+    }
+  }
+  return meta;
+}
+
+/** Mark the start of a real diagnostic replay. Called before the
+ *  first excerpt line is translated, so even a run that dies
+ *  halfway is recorded as such (status "running"/"failed"),
+ *  never silently replaced by older history. */
+export function beginNmtDiagnosticRun(
+  trigger: string,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtDiagnosticRunMeta {
+  return saveNmtDiagnosticRun(
+    {
+      runId: createNmtDiagnosticRunId(now),
+      startedAt: now.toISOString(),
+      finishedAt: null,
+      status: "running",
+      expectedLines: NMT_EXCERPT_LINES.length,
+      completedLines: 0,
+      error: "",
+      trigger: trigger || "button",
+    },
+    storage,
+  );
+}
+
+export function finishNmtDiagnosticRun(
+  meta: NmtDiagnosticRunMeta,
+  completedLines: number,
+  error: string,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtDiagnosticRunMeta {
+  return saveNmtDiagnosticRun(
+    {
+      ...meta,
+      finishedAt: now.toISOString(),
+      status: error ? "failed" : "completed",
+      completedLines,
+      error: error || "",
+    },
+    storage,
+  );
 }
 
 export interface NmtDiagnosticState {
@@ -166,26 +276,176 @@ export interface NmtDiagnosticState {
   };
 }
 
+export interface NmtDiagnosticRunSummary {
+  /** True only when an explicit diagnostic run really happened
+   *  and still describes the current installation. */
+  ran: boolean;
+  isCurrent: boolean;
+  status: "not_run" | "running" | "completed" | "failed" | "stale";
+  runId: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  trigger: string;
+  expectedLines: number;
+  completedLines: number;
+  /** Lines of this run in [NMT] or [TRANSLATION_MEMORY]. */
+  passCount: number;
+  criterion: { required: number; total: number; met: boolean | null };
+  /** Why this is / is not a current result, in plain words. */
+  note: string;
+  lines: NmtTraceLine[];
+}
+
+/** Split the trace into the current diagnostic run (lines tagged
+ *  with the last run id, replayed at click time) and everything
+ *  older. A run that predates the current model installation —
+ *  or a device with only pre-install history, as in Lam's
+ *  2027-01-02 export — is reported as NOT a current result:
+ *  its lines stay in history, never dressed up as the outcome
+ *  of the installed model. */
+export function summarizeNmtDiagnosticRun(
+  state: NmtDiagnosticState,
+  trace: NmtTraceLine[],
+  runMeta: NmtDiagnosticRunMeta | null,
+): { currentRun: NmtDiagnosticRunSummary; historyTrace: NmtTraceLine[] } {
+  const total = NMT_EXCERPT_LINES.length;
+  const required = 4;
+  const notRun = (note: string): NmtDiagnosticRunSummary => ({
+    ran: false,
+    isCurrent: false,
+    status: "not_run",
+    runId: null,
+    startedAt: null,
+    finishedAt: null,
+    trigger: "",
+    expectedLines: total,
+    completedLines: 0,
+    passCount: 0,
+    criterion: { required, total, met: null },
+    note,
+    lines: [],
+  });
+  if (!runMeta) {
+    return {
+      currentRun: notRun(
+        "No diagnostic run has happened on this device yet: the " +
+          "history below predates any run (and may predate the model " +
+          "installation) and is not a current result. Press " +
+          "“Run diagnostic on the 5 excerpt lines”.",
+      ),
+      historyTrace: trace,
+    };
+  }
+  const runLines = trace.filter((l) => l.run_id === runMeta.runId);
+  const historyTrace = trace.filter((l) => l.run_id !== runMeta.runId);
+  const downloadedAt = state.model.downloadedAt
+    ? Date.parse(state.model.downloadedAt)
+    : NaN;
+  const startedAt = Date.parse(runMeta.startedAt);
+  const predatesInstall =
+    Number.isFinite(downloadedAt) &&
+    Number.isFinite(startedAt) &&
+    startedAt < downloadedAt;
+  if (predatesInstall || state.model.state !== "installed") {
+    return {
+      currentRun: {
+        ...notRun(
+          predatesInstall
+            ? "The last diagnostic run (" +
+                runMeta.startedAt +
+                ") predates the current model installation (" +
+                state.model.downloadedAt +
+                "), so it is kept in history only and is not a " +
+                "current result. Run the diagnostic again."
+            : "The model is not currently installed, so the last " +
+                "diagnostic run (" +
+                runMeta.startedAt +
+                ") is kept in history only and is not a current " +
+                "result.",
+        ),
+        status: "stale",
+        runId: runMeta.runId,
+        startedAt: runMeta.startedAt,
+        finishedAt: runMeta.finishedAt,
+        trigger: runMeta.trigger,
+      },
+      historyTrace: trace,
+    };
+  }
+  const passCount = runLines.filter(
+    (l) => l.path === "NMT" || l.path === "TRANSLATION_MEMORY",
+  ).length;
+  const complete =
+    runMeta.status === "completed" && runLines.length >= total;
+  return {
+    currentRun: {
+      ran: true,
+      isCurrent: true,
+      status: runMeta.status,
+      runId: runMeta.runId,
+      startedAt: runMeta.startedAt,
+      finishedAt: runMeta.finishedAt,
+      trigger: runMeta.trigger,
+      expectedLines: runMeta.expectedLines || total,
+      completedLines: runLines.length,
+      passCount,
+      criterion: {
+        required,
+        total,
+        met: complete ? passCount >= required : null,
+      },
+      note: complete
+        ? "Current diagnostic run: the 5 excerpt lines were replayed " +
+          "at " +
+          runMeta.startedAt +
+          " on this device, after the model installation."
+        : "Diagnostic run started at " +
+          runMeta.startedAt +
+          " but did not complete all " +
+          total +
+          " lines" +
+          (runMeta.error ? " (" + runMeta.error + ")" : "") +
+          "; only the lines below belong to it.",
+      lines: runLines,
+    },
+    historyTrace,
+  };
+}
+
+/** True when a fresh replay is needed before any export can be
+ *  called a current result (no run, stale run, or incomplete). */
+export function nmtDiagnosticNeedsRun(
+  state: NmtDiagnosticState,
+  trace: NmtTraceLine[],
+  runMeta: NmtDiagnosticRunMeta | null,
+): boolean {
+  const { currentRun } = summarizeNmtDiagnosticRun(state, trace, runMeta);
+  return !(
+    currentRun.ran &&
+    currentRun.status === "completed" &&
+    currentRun.completedLines >= currentRun.expectedLines
+  );
+}
+
 /** The diagnostic table Lam asked for, as data: five questions,
  *  answered from state read on this device at load — never from
- *  static text. */
+ *  static text. `currentRun` is the replayed 5-line result (or
+ *  an explicit not_run / stale statement); `historyTrace` is
+ *  everything older. `trace` mirrors the current run's lines
+ *  only, so an old export reader can never mistake pre-install
+ *  history for the current result. */
 export function buildNmtDiagnosticReport(
   state: NmtDiagnosticState,
   trace: NmtTraceLine[],
-): {
-  generatedAt: string;
-  questions: {
-    runtimeToggleEnabled: boolean;
-    runtimeToggleMirror: boolean | null;
-    modelInstalled: boolean;
-    tokenizerInstalled: boolean;
-    webgpuAvailable: boolean;
-    webgpuAdapter: boolean;
-  };
-  state: NmtDiagnosticState;
-  trace: NmtTraceLine[];
-} {
+  runMeta: NmtDiagnosticRunMeta | null = loadNmtDiagnosticRun(),
+) {
+  const { currentRun, historyTrace } = summarizeNmtDiagnosticRun(
+    state,
+    trace,
+    runMeta,
+  );
   return {
+    schemaVersion: 2,
     generatedAt: new Date().toISOString(),
     questions: {
       runtimeToggleEnabled: state.runtimeEnabled,
@@ -196,6 +456,8 @@ export function buildNmtDiagnosticReport(
       webgpuAdapter: state.webgpu.adapter,
     },
     state,
-    trace,
+    currentRun,
+    historyTrace,
+    trace: currentRun.lines,
   };
 }

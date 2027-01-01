@@ -13,7 +13,7 @@ import { LESSON_IMAGES, LESSON_IMAGE_FALLBACK, LESSON_IMAGES_SOBER, LESSON_IMAGE
 import { VOCAB_HERO_IMAGE, VOCAB_HERO_SOBER_IMAGE, VOCAB_THEME_IMAGES, VOCAB_THEME_IMAGES_SOBER, vocabThemeFor } from "./vocab-images";
 import { CULTURE_HERO_IMAGE, CULTURE_HERO_SOBER_IMAGE, CULTURE_THEME_IMAGES, CULTURE_THEME_IMAGES_SOBER, cultureThemeFor } from "./culture-images";
 import { TEACHER_NOTES, REGION_VOCAB, REGION_CULTURE, LESSON_REGION_LINKS, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
-import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground, clampFontScale, stepFontScale, navLabelFlex, studyCardHeading, FONT_SCALE_STEPS } from "./app-features";
+import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground, shouldRetryYouTubeLoad, youtubeLoadRetryDelayMs, YOUTUBE_API_MAX_ATTEMPTS, YOUTUBE_PLAYER_MAX_ATTEMPTS, clampFontScale, stepFontScale, navLabelFlex, studyCardHeading, FONT_SCALE_STEPS } from "./app-features";
 import { DEFAULT_MODULE_SETTINGS, PACKAGE_REGISTRY, EXPRESSIONS, normalizeModuleSettings, applyLiteraryJyutping, translateLineOffline, pickCedictGloss, cleanGloss, isBadGloss } from "./offline-modules";
 import { AVATARS } from "./avatars";
 import { PLAYLIST_TRACKS } from "./playlist-data";
@@ -28,7 +28,7 @@ import {
 import { CHANGELOG, groupChangelogByDate } from "./changelog";
 import ToJyutping from "to-jyutping";
 import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
-import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport } from "./nmt-diagnostics";
+import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun } from "./nmt-diagnostics";
 import { NMT_VALIDATION_CASES, buildNmtValidationReport, evaluateValidationCase, probeWebGpu } from "./nmt-validation";
 
 export interface LearnerSnapshot {
@@ -1911,6 +1911,15 @@ Object.assign(I18N.en, {
   nmtDiagClearTrace: "Clear trace",
   nmtDiagTraceEmpty: "No trace yet on this device.",
   nmtDiagHide: "Hide / show diagnostic",
+  nmtDiagCurrentRun: "Current diagnostic run (5 excerpt lines, replayed at click)",
+  nmtDiagNoCurrentRun: "No current diagnostic run yet: the history below may predate the model installation and is not a current result. Press the run button — the 5 lines are replayed now, on this device.",
+  nmtDiagRunSummary: "Run started {at} · {n}/5 lines · {p}/5 in [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagCriterionMet: "Criterion met (at least 4/5).",
+  nmtDiagCriterionNotMet: "Criterion not met yet (at least 4/5 needed).",
+  nmtDiagHistory: "Earlier trace history (not the current result)",
+  nmtDiagHistoryNote: "Older lines, including any recorded before the model was installed. Shown for context only.",
+  nmtDiagAutoAfterInstall: "Model installed — running the 5-line diagnostic now…",
+  nmtDiagEnableToggle: "Model installed. Enable the NMT runtime toggle, save, then run the diagnostic to validate it.",
   adminSub: "",
 });
 Object.assign(I18N.fr, {
@@ -1947,6 +1956,15 @@ Object.assign(I18N.fr, {
   nmtDiagClearTrace: "Effacer la trace",
   nmtDiagTraceEmpty: "Aucune trace pour l'instant sur cet appareil.",
   nmtDiagHide: "Masquer / afficher le diagnostic",
+  nmtDiagCurrentRun: "Run de diagnostic actuel (5 lignes de l'extrait, rejouées au clic)",
+  nmtDiagNoCurrentRun: "Aucun run de diagnostic actuel pour l'instant : l'historique ci-dessous peut dater d'avant l'installation du modèle et n'est pas un résultat actuel. Appuie sur le bouton — les 5 lignes sont rejouées maintenant, sur cet appareil.",
+  nmtDiagRunSummary: "Run lancé le {at} · {n}/5 lignes · {p}/5 en [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagCriterionMet: "Critère atteint (au moins 4/5).",
+  nmtDiagCriterionNotMet: "Critère pas encore atteint (au moins 4/5 requis).",
+  nmtDiagHistory: "Historique de trace antérieur (pas le résultat actuel)",
+  nmtDiagHistoryNote: "Lignes plus anciennes, y compris celles enregistrées avant l'installation du modèle. Contexte seulement.",
+  nmtDiagAutoAfterInstall: "Modèle installé — lancement du diagnostic sur les 5 lignes…",
+  nmtDiagEnableToggle: "Modèle installé. Active le toggle runtime NMT, enregistre, puis lance le diagnostic pour le valider.",
   adminSub: "",
 });
 Object.assign(I18N.zh, {
@@ -1983,6 +2001,15 @@ Object.assign(I18N.zh, {
   nmtDiagClearTrace: "清除追蹤",
   nmtDiagTraceEmpty: "呢部裝置暫時未有追蹤記錄。",
   nmtDiagHide: "隱藏／顯示診斷",
+  nmtDiagCurrentRun: "目前診斷運行（摘錄 5 行，撳掣時重播）",
+  nmtDiagNoCurrentRun: "暫時未有目前診斷運行：下面嘅歷史可能早過模型安裝，唔係目前結果。撳運行掣——5 行會即刻喺呢部裝置重播。",
+  nmtDiagRunSummary: "運行開始 {at} · {n}/5 行 · {p}/5 係 [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagCriterionMet: "達到標準（至少 4/5）。",
+  nmtDiagCriterionNotMet: "未達到標準（需要至少 4/5）。",
+  nmtDiagHistory: "較早嘅追蹤歷史（唔係目前結果）",
+  nmtDiagHistoryNote: "較舊嘅行，包括模型安裝之前記錄嘅。只作參考。",
+  nmtDiagAutoAfterInstall: "模型已安裝——而家運行 5 行診斷…",
+  nmtDiagEnableToggle: "模型已安裝。開啟 NMT runtime 開關、儲存，然後運行診斷驗證。",
   adminSub: "",
 });
 
@@ -7282,11 +7309,13 @@ function translateLyricsLine(line,target){
    [LOW_CONFIDENCE] with the source text. Stored confidence
    is exp(mean log-prob) in 0..1; the raw mean log-prob stays
    in provenance. */
-function recordLineTrace(line,target,res,skipReason,nmtError,attempt){
+function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta){
   var timeouts=nmtTimeouts(moduleSettings.nmt.timeoutMs,webGpuAvailable());
   try{
     recordNmtTrace({
       at:new Date().toISOString(),
+      run_id:runMeta?runMeta.runId:undefined,
+      run_started_at:runMeta?runMeta.startedAt:undefined,
       source:String(line||""),
       target:target,
       path:res.path||"",
@@ -7306,16 +7335,16 @@ function recordLineTrace(line,target,res,skipReason,nmtError,attempt){
     });
   }catch(e){ /* trace never blocks translation */ }
 }
-async function translateLyricsLineAsync(line,target){
+async function translateLyricsLineAsync(line,target,runMeta){
   var sync=translateLyricsLine(line,target);
   if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE"){
     recordLineTrace(line,target,sync,
       sync.path==="TRANSLATION_MEMORY"?"translation_memory":"phrase_table",
-      "",null);
+      "",null,runMeta);
     return sync;
   }
   if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE){
-    recordLineTrace(line,target,sync,"runtime_disabled","",null);
+    recordLineTrace(line,target,sync,"runtime_disabled","",null,runMeta);
     return sync;
   }
   var attempt=await translateWithNmt(line,target,{
@@ -7328,7 +7357,7 @@ async function translateLyricsLineAsync(line,target){
       sync.provenance||{path:sync.path,model:null,
         confidence:sync.confidence,elapsed_ms:0,downloaded_bytes:0},
       {nmt_error:err,nmt_skip_reason:classifyNmtSkipReason(err)})});
-    recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt);
+    recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt,runMeta);
     return res;
   }
   var nmt=attempt.result;
@@ -7350,7 +7379,7 @@ async function translateLyricsLineAsync(line,target){
         nmt_skip_reason:"low_confidence_below_threshold"}});
     recordLineTrace(line,target,low,"low_confidence_below_threshold",
       "nmt confidence "+nmt.confidence+" < threshold "
-        +moduleSettings.nmt.confidenceThreshold,attempt);
+        +moduleSettings.nmt.confidenceThreshold,attempt,runMeta);
     return low;
   }
   var ok=Object.assign({},sync,{translation:nmt.translation,path:"NMT",
@@ -7359,7 +7388,7 @@ async function translateLyricsLineAsync(line,target){
     provenance:{path:"NMT",model:nmt.model,confidence:nmt.confidence,
       elapsed_ms:nmt.elapsedMs,downloaded_bytes:nmt.downloadedBytes,
       device:nmt.device,device_errors:nmt.deviceErrors||[]}});
-  recordLineTrace(line,target,ok,"","",attempt);
+  recordLineTrace(line,target,ok,"","",attempt,runMeta);
   return ok;
 }
 /* Translation-path codes (PHRASE_TABLE, IMPROVED_RULES,
@@ -7922,6 +7951,7 @@ var musicPlayer=null,musicTimer=null,musicTracks={};
 var musicPlayerReady=false,musicLoadFailed=false,musicPendingPlay=false;
 var musicPendingSkip=0,musicErrorSkips=0;
 var musicStatusKind="",paintMusicStatus=null,retryMusicLoad=null;
+var musicApiLoadCallbacks=null,musicPlayerAttempts=0,musicPlayerWatchdog=null;
 var musicLastGestureAt=0,musicBlockedRetries=0,retryMusicPlay=null;
 /* Music never starts on its own (Lam, 2027-01-01): no preload on
    first tap/key, no preload when the Music tab is touched, no
@@ -7992,36 +8022,84 @@ function hideMusicFallback(){
   var host=document.getElementById("music-yt-host");
   if(host) host.classList.remove("music-fallback");
 }
-/* Load YouTube's IFrame API with a timeout and a failure path:
-   strict tracking prevention / content blockers can silently block
-   the script, which used to leave dead buttons. onFail shows the
-   plain embed player instead (see ensureMusicHost), which still
-   plays with YouTube's own controls in those browsers. */
+/* Load YouTube's IFrame API with retries, a timeout per attempt
+   and a failure path only after every attempt (Lam, 2027-01-02:
+   on Cloudflare the CSP allowed the youtube-nocookie frame but
+   not this www.youtube.com script, so the player could never
+   load — CSP fixed in the Worker + _headers). Strict tracking
+   prevention / content blockers can still silently block the
+   script; onFail then shows the plain embed player instead
+   (see ensureMusicHost), which still plays with YouTube's own
+   controls in those browsers. */
 function loadYouTubeApi(onReady,onFail){
   if(window.YT&&window.YT.Player){ onReady(); return; }
-  var settled=false;
-  var timer=setTimeout(function(){
-    if(settled) return; settled=true; onFail();
-  },12000);
+  /* One load sequence at a time: extra Play/track taps while it
+     runs just join the same sequence instead of racing scripts. */
+  if(musicApiLoadCallbacks){
+    musicApiLoadCallbacks.push({onReady:onReady,onFail:onFail});
+    return;
+  }
+  musicApiLoadCallbacks=[{onReady:onReady,onFail:onFail}];
+  var settled=false,attempt=0;
+  function settleAll(ok){
+    var callbacks=musicApiLoadCallbacks||[];
+    musicApiLoadCallbacks=null;
+    callbacks.forEach(function(cb){ if(ok) cb.onReady(); else cb.onFail(); });
+  }
   var prevReady=window.onYouTubeIframeAPIReady;
   window.onYouTubeIframeAPIReady=function(){
     if(prevReady) prevReady();
-    clearTimeout(timer);
-    /* Even after a timeout failure, recover automatically if the
-       API does arrive late on a slow connection. */
-    settled=true; onReady();
+    /* Even after a failure, recover automatically if the API
+       does arrive late on a slow connection. */
+    if(settled&&musicPlayerReady) return;
+    settled=true; settleAll(true);
   };
-  var existing=document.querySelector("script[data-yt-api]");
-  if(existing&&!existing.dataset.failed) return;
-  if(existing) existing.remove();
-  var sc=document.createElement("script");
-  sc.src="https://www.youtube.com/iframe_api";
-  sc.async=true; sc.dataset.ytApi="1";
-  sc.onerror=function(){
-    sc.dataset.failed="1";
-    if(settled) return; settled=true; clearTimeout(timer); onFail();
-  };
-  document.head.appendChild(sc);
+  function tryAttempt(){
+    attempt++;
+    if(window.YT&&window.YT.Player){ settled=true; settleAll(true); return; }
+    /* A previous attempt may have loaded iframe_api but lost
+       www-widgetapi.js (blocked / dropped): YT.loading stays 1
+       and re-adding iframe_api would do nothing. Reset the
+       loader flag so the retry really re-injects the widget. */
+    try{
+      if(window.YT&&!window.YT.Player&&attempt>1){
+        window.YT.loading=0; window.YT.loaded=0;
+      }
+    }catch(e){}
+    var existing=document.querySelector("script[data-yt-api]");
+    if(existing) existing.remove();
+    var widget=document.getElementById("www-widgetapi-script");
+    if(widget&&attempt>1) widget.remove();
+    var myAttempt=attempt,attemptFailed=false;
+    var timer=setTimeout(function(){ failAttempt(); },9000);
+    var sc=document.createElement("script");
+    /* Cache-bust retries only: a blocked/failed first response
+       must not be replayed from cache. */
+    sc.src="https://www.youtube.com/iframe_api"
+      +(attempt>1?"?retry="+attempt:"");
+    sc.async=true; sc.dataset.ytApi="1";
+    sc.onerror=function(){ clearTimeout(timer); failAttempt(); };
+    sc.onload=function(){
+      /* iframe_api loaded; www-widgetapi.js follows and fires
+         onYouTubeIframeAPIReady. If that second script is the
+         one being blocked, the attempt timer above retries. */
+      if(window.YT&&window.YT.Player){
+        clearTimeout(timer); settled=true; settleAll(true);
+      }
+    };
+    function failAttempt(){
+      if(settled||attemptFailed||myAttempt!==attempt) return;
+      attemptFailed=true;
+      sc.dataset.failed="1";
+      if(shouldRetryYouTubeLoad(attempt,YOUTUBE_API_MAX_ATTEMPTS)){
+        setTimeout(tryAttempt,youtubeLoadRetryDelayMs(attempt));
+      }else{
+        settled=true; settleAll(false);
+      }
+    }
+    document.head.appendChild(sc);
+  }
+  tryAttempt();
 }
 /* Background playback (mobile, incl. locked phone): the YouTube
    player lives in a host attached to <body>, outside every view, and
@@ -8894,11 +8972,44 @@ function renderMusic(){
   function createPlayer(){
     if(musicPlayer) return;
     ensureMusicHost();
+    musicPlayerAttempts++;
+    /* Watchdog: API loaded but the player never signals ready
+       (embed blocked/dropped inside the iframe). Recreate the
+       iframe and retry before ever showing the failure message;
+       the plain built-in player stays visible meanwhile. */
+    if(musicPlayerWatchdog) clearTimeout(musicPlayerWatchdog);
+    musicPlayerWatchdog=setTimeout(function(){
+      if(musicPlayerReady) return;
+      try{
+        if(musicPlayer&&musicPlayer.destroy) musicPlayer.destroy();
+      }catch(e){}
+      musicPlayer=null;
+      if(musicTimer){ clearInterval(musicTimer); musicTimer=null; }
+      var host=document.getElementById("music-yt-host");
+      var wasFallback=host&&host.classList.contains("music-fallback");
+      if(host) host.remove();
+      if(shouldRetryYouTubeLoad(musicPlayerAttempts,YOUTUBE_PLAYER_MAX_ATTEMPTS)){
+        setMusicStatus("loading");
+        ensureMusicHost();
+        if(wasFallback) showMusicFallback();
+        setTimeout(createPlayer,youtubeLoadRetryDelayMs(musicPlayerAttempts));
+      }else{
+        musicPlayerAttempts=0;
+        musicLoadFailed=true;
+        if(musicExplicitStart) ensureMusicHost();
+        setMusicStatus("failed");
+        paintToggleLoading();
+      }
+    },15000);
     /* Attach to the hand-built iframe (permissions, nocookie host,
        origin and playsinline already set before it loaded). */
     musicPlayer=new window.YT.Player("music-yt",{
       events:{onReady:function(){
         musicPlayerReady=true; musicLoadFailed=false;
+        musicPlayerAttempts=0;
+        if(musicPlayerWatchdog){
+          clearTimeout(musicPlayerWatchdog); musicPlayerWatchdog=null;
+        }
         hideMusicFallback();
         if(musicStatusKind==="loading"||musicStatusKind==="failed")
           setMusicStatus("");
@@ -8977,6 +9088,9 @@ function renderMusic(){
   retryMusicLoad=function(){
     if(musicPlayerReady) return;
     setMusicStatus("loading");
+    /* loadYouTubeApi already retried with backoff: reaching
+       this callback means every attempt failed, so the failure
+       message is the true last resort. */
     loadYouTubeApi(createPlayer,function(){
       musicLoadFailed=true;
       if(musicExplicitStart) ensureMusicHost();
@@ -14071,11 +14185,9 @@ function nmtDiagStateHTML(state){
       +(state.webgpu.error?" — "+esc(state.webgpu.error):""))
     +"</div>";
 }
-function nmtDiagTraceHTML(){
-  var trace=loadNmtTrace().slice(-20);
-  if(!trace.length)
-    return '<p class="sub">'+esc(t("nmtDiagTraceEmpty"))+"</p>";
-  var rows=trace.map(function(l){
+function nmtDiagLinesTableHTML(lines){
+  if(!lines.length) return "";
+  var rows=lines.map(function(l){
     return "<tr><td class=\"zh\">"+esc(l.source)+"</td>"
       +"<td>["+esc(l.path)+"]</td>"
       +"<td>"+esc(l.model||"—")+"</td>"
@@ -14092,10 +14204,46 @@ function nmtDiagTraceHTML(){
     +"<th>nmt_skip_reason</th><th>translation</th></tr></thead>"
     +"<tbody>"+rows+"</tbody></table></div>";
 }
+/* Current run first, history second — never merged (Lam,
+   2027-01-02: her export mixed a freshly installed model with
+   200 pre-install history lines and no post-install run). The
+   current section only shows lines tagged with the last
+   explicit run id; without such a run it says so plainly. */
+function nmtDiagTraceHTML(state){
+  var trace=loadNmtTrace();
+  var effectiveState=state||adminState.nmtDiagState;
+  if(!effectiveState){
+    return '<p class="sub">'+esc(t("nmtDiagChecking"))+"</p>";
+  }
+  var summary=summarizeNmtDiagnosticRun(
+    effectiveState,trace,loadNmtDiagnosticRun());
+  var run=summary.currentRun;
+  var html='<h4 class="admin-sec">'+esc(t("nmtDiagCurrentRun"))+"</h4>";
+  if(run.ran){
+    html+='<p class="sub" role="status">'
+      +esc(t("nmtDiagRunSummary",{
+        at:new Date(run.startedAt).toLocaleString(),
+        n:String(run.completedLines),p:String(run.passCount)}))
+      +(run.criterion.met===true
+        ?" "+esc(t("nmtDiagCriterionMet"))
+        :run.criterion.met===false
+          ?" "+esc(t("nmtDiagCriterionNotMet")):"")
+      +"</p>"
+      +nmtDiagLinesTableHTML(run.lines);
+  }else{
+    html+='<p class="sub" role="status">'
+      +esc(t("nmtDiagNoCurrentRun"))+"</p>";
+  }
+  html+='<h4 class="admin-sec">'+esc(t("nmtDiagHistory"))+"</h4>"
+    +'<p class="sub">'+esc(t("nmtDiagHistoryNote"))+"</p>";
+  if(!summary.historyTrace.length)
+    html+='<p class="sub">'+esc(t("nmtDiagTraceEmpty"))+"</p>";
+  else
+    html+=nmtDiagLinesTableHTML(summary.historyTrace.slice(-20));
+  return html;
+}
 async function refreshNmtDiagnostic(){
   var box=$("nmt-diag-state");
-  var traceBox=$("nmt-diag-trace");
-  if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
   if(!box) return null;
   var statuses=await nmtModelStatuses({fresh:true});
   var probe=await probeWebGpu();
@@ -14120,33 +14268,48 @@ async function refreshNmtDiagnostic(){
   };
   adminState.nmtDiagState=state;
   box.innerHTML=nmtDiagStateHTML(state);
+  var traceBox=$("nmt-diag-trace");
+  if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML(state);
   return state;
 }
-async function runNmtExcerptDiagnostic(){
-  if(adminState.nmtDiagRunning) return;
+/* The diagnostic button REPLAYS the 5 excerpt lines now, at
+   click time, through the real pipeline — it never merely
+   re-exports history. Each line is tagged with this run's id
+   and start timestamp; the run metadata is written before the
+   first line and closed after the last, so the UI and the
+   JSON can always separate this run from older history. */
+async function runNmtExcerptDiagnostic(trigger){
+  if(adminState.nmtDiagRunning) return null;
   adminState.nmtDiagRunning=true;
   var btn=$("nmt-diag-run"), statusEl=$("nmt-diag-status");
   if(btn){ btn.disabled=true; btn.textContent=t("nmtDiagRunning"); }
+  var runMeta=beginNmtDiagnosticRun(trigger||"button");
+  var completed=0,error="";
   try{
     await ensureOfflineDicts();
     for(var i=0;i<NMT_EXCERPT_LINES.length;i++){
       var line=NMT_EXCERPT_LINES[i];
       if(statusEl) statusEl.textContent=
         t("nmtDiagRunning")+" "+line.source;
-      await translateLyricsLineAsync(line.source,line.target);
+      await translateLyricsLineAsync(line.source,line.target,runMeta);
+      completed++;
       var traceBox=$("nmt-diag-trace");
-      if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
+      if(traceBox&&adminState.nmtDiagState)
+        traceBox.innerHTML=nmtDiagTraceHTML(adminState.nmtDiagState);
     }
     adminState.nmtDiagStatus="";
     if(statusEl) statusEl.textContent="";
   }catch(e){
-    adminState.nmtDiagStatus=String((e&&e.message)||e);
-    if(statusEl) statusEl.textContent=adminState.nmtDiagStatus;
+    error=String((e&&e.message)||e);
+    adminState.nmtDiagStatus=error;
+    if(statusEl) statusEl.textContent=error;
   }finally{
+    finishNmtDiagnosticRun(runMeta,completed,error);
     adminState.nmtDiagRunning=false;
     if(btn){ btn.disabled=false; btn.textContent=t("nmtDiagRunExcerpt"); }
-    refreshNmtDiagnostic();
+    await refreshNmtDiagnostic();
   }
+  return runMeta;
 }
 
 /* ---- Forced admin NMT validation (?validate_nmt=1) ----
@@ -14281,9 +14444,21 @@ function bindPackagesAdmin(){
   });
   var diagDl=$("nmt-diag-download");
   if(diagDl) diagDl.addEventListener("click",async function(){
-    var state=adminState.nmtDiagState||await refreshNmtDiagnostic();
+    /* Never export stale history as the result: with no current
+       completed run (none yet, pre-install, incomplete), the
+       download first replays the 5 excerpt lines now, then
+       exports that run. A current completed run exports as-is. */
+    collectPackageDraft();
+    var state=await refreshNmtDiagnostic();
     if(!state) return;
-    var report=buildNmtDiagnosticReport(state,loadNmtTrace());
+    if(nmtDiagnosticNeedsRun(state,loadNmtTrace(),loadNmtDiagnosticRun())){
+      diagDl.disabled=true;
+      try{ await runNmtExcerptDiagnostic("download"); }
+      finally{ diagDl.disabled=false; }
+      state=await refreshNmtDiagnostic()||state;
+    }
+    var report=buildNmtDiagnosticReport(
+      state,loadNmtTrace(),loadNmtDiagnosticRun());
     var blob=new Blob([JSON.stringify(report,null,2)+"\n"],
       {type:"application/json"});
     var url=URL.createObjectURL(blob);
@@ -14337,12 +14512,27 @@ function bindPackagesAdmin(){
               +(detail.fileTotal?" / "+formatBytes(detail.fileTotal):"")
               +(detail.attempt>1?" · retry "+detail.attempt:"")
             :"");
-      }).then(function(status){
+      }).then(async function(status){
         btn.disabled=false;
         if(progress) progress.hidden=true;
         refreshNmtModelCards();
-        refreshNmtDiagnostic();
+        await refreshNmtDiagnostic();
         if(status.state==="error") adminError(new Error(status.error));
+        /* Just installed: validate immediately with a real
+           5-line diagnostic run (tagged after_install), so the
+           first trace after installation is a current result,
+           not pre-install history. Toggle off: say what to do
+           instead of recording runtime_disabled lines. */
+        else if(status.state==="installed"&&model.id==="hyMt"){
+          var statusEl2=$("nmt-diag-status");
+          if(moduleSettings.nmt.enabled){
+            if(statusEl2) statusEl2.textContent=t("nmtDiagAutoAfterInstall");
+            await runNmtExcerptDiagnostic("after_install");
+          }else if(statusEl2){
+            adminState.nmtDiagStatus=t("nmtDiagEnableToggle");
+            statusEl2.textContent=adminState.nmtDiagStatus;
+          }
+        }
       }).catch(function(e){
         btn.disabled=false;
         if(progress) progress.hidden=true;

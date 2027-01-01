@@ -25,6 +25,10 @@ import {
   roleOf,
   shouldPauseSpontaneousPlay,
   shouldResumeInBackground,
+  shouldRetryYouTubeLoad,
+  youtubeLoadRetryDelayMs,
+  YOUTUBE_API_MAX_ATTEMPTS,
+  YOUTUBE_PLAYER_MAX_ATTEMPTS,
   studyNoteMatches,
   clampFontScale,
   stepFontScale,
@@ -492,5 +496,35 @@ describe("culture cards hide the lesson title", () => {
     /* Search/filters/open-lesson stay. */
     expect(legacy).toContain("filterStudyNotes(cultureItems()");
     expect(legacy).toContain("data-open-lesson");
+  });
+});
+
+describe("music: YouTube load retries before failure (2027-01-02)", () => {
+  test("retry policy: 3 attempts, growing backoff, then stop", () => {
+    expect(YOUTUBE_API_MAX_ATTEMPTS).toBe(3);
+    expect(YOUTUBE_PLAYER_MAX_ATTEMPTS).toBe(3);
+    expect(shouldRetryYouTubeLoad(1)).toBe(true);
+    expect(shouldRetryYouTubeLoad(2)).toBe(true);
+    expect(shouldRetryYouTubeLoad(3)).toBe(false);
+    expect(youtubeLoadRetryDelayMs(1)).toBeLessThan(
+      youtubeLoadRetryDelayMs(2));
+  });
+  test("wiring: API retries, player watchdog, failure last", () => {
+    expect(legacy).toContain("shouldRetryYouTubeLoad(attempt,YOUTUBE_API_MAX_ATTEMPTS)");
+    expect(legacy).toContain("shouldRetryYouTubeLoad(musicPlayerAttempts,YOUTUBE_PLAYER_MAX_ATTEMPTS)");
+    expect(legacy).toContain('"https://www.youtube.com/iframe_api"');
+    expect(legacy).toContain("musicPlayerWatchdog");
+    /* The failure status is only set after the retries. */
+    expect(legacy).toContain("true last resort");
+  });
+  test("wiring: diagnostic replays 5 lines, separated from history", () => {
+    expect(legacy).toContain("beginNmtDiagnosticRun(trigger||\"button\")");
+    expect(legacy).toContain("translateLyricsLineAsync(line.source,line.target,runMeta)");
+    expect(legacy).toContain("finishNmtDiagnosticRun(runMeta,completed,error)");
+    expect(legacy).toContain("summarizeNmtDiagnosticRun(");
+    expect(legacy).toContain('runNmtExcerptDiagnostic("after_install")');
+    expect(legacy).toContain('runNmtExcerptDiagnostic("download")');
+    expect(legacy).toContain("nmtDiagNoCurrentRun");
+    expect(legacy).toContain("nmtDiagHistory");
   });
 });

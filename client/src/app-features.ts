@@ -459,6 +459,35 @@ export function shouldResumeInBackground(state: {
   return state.playerState === 2 || state.playerState === 5 || state.playerState === -1;
 }
 
+/* ---------------- Music: YouTube player load retries ----------------
+ * Lam, 2027-01-02: on the deployed Cloudflare copy the playlist
+ * showed "The player could not load in this browser" — the CSP
+ * allowed the youtube-nocookie frame but not the
+ * https://www.youtube.com/iframe_api script (nor the
+ * www-widgetapi.js it injects, same host), so the API was
+ * CSP-blocked before it could start. The CSP now allows that
+ * script host (Worker + _headers, pinned by test), and loading
+ * retries a few times with backoff: the failure message is a
+ * true last resort, never the first outcome of a slow or
+ * briefly blocked load. */
+export const YOUTUBE_API_MAX_ATTEMPTS = 3;
+export const YOUTUBE_PLAYER_MAX_ATTEMPTS = 3;
+
+/** Backoff before the next load attempt (attempt is 1-based:
+ *  the attempt that just failed). */
+export function youtubeLoadRetryDelayMs(attempt: number): number {
+  if (attempt <= 1) return 700;
+  if (attempt === 2) return 1800;
+  return 3500;
+}
+
+export function shouldRetryYouTubeLoad(
+  attempt: number,
+  maxAttempts: number = YOUTUBE_API_MAX_ATTEMPTS,
+): boolean {
+  return attempt >= 1 && attempt < maxAttempts;
+}
+
 /* ---------------- Font size (A− / A+) ----------------
  * Lam, 2027-01-01: smaller/larger text buttons beside the theme
  * icon. Bounded steps (90 %–125 %) applied through the
