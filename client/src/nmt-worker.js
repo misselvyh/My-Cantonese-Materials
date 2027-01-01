@@ -1,0 +1,229 @@
+/* HY-MT1.5-1.8B-ONNX (q4) inference worker.
+ *
+ * Plain JS on purpose: this file is emitted as a static asset
+ * (imported with { type: "file" } in nmt.ts) and run as a real
+ * Web Worker, so inference never blocks the UI thread. The
+ * Transformers.js package itself cannot be installed in this
+ * artifact (its sharp dependency needs a detect-libc version
+ * that conflicts with the reviewed package tree), so the
+ * text-generation pipeline is implemented directly on the two
+ * approved runtime packages, loaded lazily inside the worker
+ * from same-origin asset URLs passed by the main thread:
+ *   - onnxruntime-web 1.31.1 (WebGPU JSEP build, WASM fallback)
+ *   - @huggingface/tokenizers 0.3.0 (tokenizer.json)
+ * Model files come only from the Cache API entry the admin
+ * explicitly downloaded (click in Admin → Packages); this
+ * worker performs no network request of its own besides the
+ * same-origin runtime assets. No model cached -> error, and
+ * the caller falls back visibly. Nothing here fabricates an
+ * [NMT] result: a translation is returned only after a real
+ * greedy generation with mean log-probability confidence. */
+
+const EOS_ID = 120020;
+const LAYERS = 32;
+const KV_HEADS = 4;
+const HEAD_DIM = 128;
+const MAX_NEW_TOKENS = 128;
+const REPETITION_PENALTY = 1.05;
+
+let runtime = null; // { ort, tokenizer, session, device, downloadedBytes }
+
+async function cachedBytes(cacheName, url) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(url);
+  if (!hit) throw new Error("model file not in cache: " + url);
+  return new Uint8Array(await hit.arrayBuffer());
+}
+
+async function cachedJson(cacheName, url) {
+  const bytes = await cachedBytes(cacheName, url);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function loadRuntime(msg) {
+  if (runtime) return runtime;
+  const [ort, tokenizers] = await Promise.all([
+    import(msg.ortUrl),
+    import(msg.tokenizerUrl),
+  ]);
+  ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl, mjs: msg.mjsUrl };
+  ort.env.wasm.numThreads = 1;
+  const [tokenizerJson, tokenizerConfig, modelBytes, externalData] =
+    await Promise.all([
+      cachedJson(msg.cacheName, msg.files.tokenizer),
+      cachedJson(msg.cacheName, msg.files.tokenizerConfig),
+      cachedBytes(msg.cacheName, msg.files.model),
+      cachedBytes(msg.cacheName, msg.files.externalData),
+    ]);
+  const tokenizer = new tokenizers.Tokenizer(tokenizerJson, tokenizerConfig);
+  const options = (providers) => ({
+    executionProviders: providers,
+    externalData: [{ path: "model_q4.onnx_data", data: externalData }],
+  });
+  let session = null;
+  let device = "wasm";
+  const errors = [];
+  /* Explicit WebGPU error handling: no navigator.gpu, no
+     adapter, or a throwing adapter request all fall back to
+     WASM with the reason recorded (deviceErrors), never a
+     crash. A WebGPU session failure does the same. */
+  let webgpuUsable = false;
+  if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+    errors.push("webgpu: not available (navigator.gpu missing)");
+  } else {
+    try {
+      const adapter = navigator.gpu.requestAdapter
+        ? await navigator.gpu.requestAdapter()
+        : null;
+      if (adapter) webgpuUsable = true;
+      else errors.push("webgpu: no GPU adapter");
+    } catch (error) {
+      errors.push("webgpu: adapter request failed (" +
+        String((error && error.message) || error) + ")");
+    }
+  }
+  const attempts = webgpuUsable ? [["webgpu"], ["wasm"]] : [["wasm"]];
+  for (const providers of attempts) {
+    try {
+      session = await ort.InferenceSession.create(modelBytes, options(providers));
+      device = providers[0] === "webgpu" ? "webgpu" : "wasm";
+      break;
+    } catch (error) {
+      errors.push(providers[0] + ": " + String((error && error.message) || error));
+    }
+  }
+  if (!session) throw new Error("ONNX session failed (" + errors.join("; ") + ")");
+  runtime = {
+    ort,
+    tokenizer,
+    session,
+    device,
+    deviceErrors: errors,
+    downloadedBytes: modelBytes.byteLength + externalData.byteLength,
+  };
+  return runtime;
+}
+
+function buildPrompt(source, target) {
+  const language =
+    target === "fr" ? "French" : target === "zh" ? "Traditional Chinese" : "English";
+  return (
+    "<｜hy_begin▁of▁sentence｜><｜hy_User｜>" +
+    "Translate the following segment into " + language +
+    ", without additional explanation.\n\n" + source +
+    "<｜hy_Assistant｜>"
+  );
+}
+
+async function generate(msg) {
+  const started = Date.now();
+  const { ort, tokenizer, session, device, deviceErrors, downloadedBytes } =
+    await loadRuntime(msg);
+  const prompt = buildPrompt(msg.source, msg.target);
+  const encoded = tokenizer.encode(prompt, { add_special_tokens: false });
+  let ids = Array.from(encoded.ids, (n) => Number(n));
+  if (!ids.length) throw new Error("empty prompt encoding");
+  const generated = [];
+  let logProbSum = 0;
+  let past = {};
+  for (let i = 0; i < LAYERS; i++) {
+    past["past_key_values." + i + ".key"] = new ort.Tensor(
+      "float32", new Float32Array(0), [1, KV_HEADS, 0, HEAD_DIM]);
+    past["past_key_values." + i + ".value"] = new ort.Tensor(
+      "float32", new Float32Array(0), [1, KV_HEADS, 0, HEAD_DIM]);
+  }
+  let stepIds = ids;
+  let position = 0;
+  for (let step = 0; step < MAX_NEW_TOKENS; step++) {
+    const seq = stepIds.length;
+    const feeds = Object.assign({}, past, {
+      input_ids: new ort.Tensor(
+        "int64", BigInt64Array.from(stepIds, (n) => BigInt(n)), [1, seq]),
+      attention_mask: new ort.Tensor(
+        "int64",
+        BigInt64Array.from({ length: position + seq }, () => 1n),
+        [1, position + seq]),
+      position_ids: new ort.Tensor(
+        "int64",
+        BigInt64Array.from({ length: seq }, (_, k) => BigInt(position + k)),
+        [1, seq]),
+    });
+    const outputs = await session.run(feeds);
+    const logitsTensor = outputs.logits;
+    const dims = logitsTensor.dims;
+    const vocab = dims[dims.length - 1];
+    const data = logitsTensor.data;
+    const offset = (seq - 1) * vocab;
+    // Greedy choice with the model's repetition penalty, and
+    // the chosen token's log-probability for confidence.
+    let bestId = -1;
+    let bestLogit = -Infinity;
+    let maxLogit = -Infinity;
+    for (let v = 0; v < vocab; v++) {
+      const value = data[offset + v];
+      if (value > maxLogit) maxLogit = value;
+    }
+    let sumExp = 0;
+    for (let v = 0; v < vocab; v++) {
+      sumExp += Math.exp(data[offset + v] - maxLogit);
+    }
+    const logDenominator = maxLogit + Math.log(sumExp);
+    const seen = new Set(generated);
+    for (let v = 0; v < vocab; v++) {
+      let value = data[offset + v];
+      if (seen.has(v)) {
+        value = value > 0 ? value / REPETITION_PENALTY : value * REPETITION_PENALTY;
+      }
+      if (value > bestLogit) {
+        bestLogit = value;
+        bestId = v;
+      }
+    }
+    logProbSum += data[offset + bestId] - logDenominator;
+    const nextPast = {};
+    for (let i = 0; i < LAYERS; i++) {
+      nextPast["past_key_values." + i + ".key"] = outputs["present." + i + ".key"];
+      nextPast["past_key_values." + i + ".value"] = outputs["present." + i + ".value"];
+    }
+    for (const key of Object.keys(past)) {
+      const tensor = past[key];
+      if (tensor && typeof tensor.dispose === "function") {
+        try { tensor.dispose(); } catch { /* already released */ }
+      }
+    }
+    past = nextPast;
+    position += seq;
+    if (bestId === EOS_ID) break;
+    generated.push(bestId);
+    stepIds = [bestId];
+  }
+  const translation = tokenizer
+    .decode(generated, { skip_special_tokens: true })
+    .trim();
+  if (!translation) throw new Error("model produced no text");
+  return {
+    translation,
+    model: msg.modelLabel,
+    confidence: generated.length ? logProbSum / generated.length : -Infinity,
+    elapsedMs: Date.now() - started,
+    downloadedBytes,
+    device,
+    deviceErrors: deviceErrors || [],
+  };
+}
+
+self.onmessage = async (event) => {
+  const msg = event.data || {};
+  if (msg.type !== "translate") return;
+  try {
+    const result = await generate(msg);
+    self.postMessage({ type: "result", id: msg.id, ok: true, result });
+  } catch (error) {
+    self.postMessage({
+      type: "result",
+      id: msg.id,
+      ok: false,
+      error: String((error && error.message) || error),
+    });
+  }
+};

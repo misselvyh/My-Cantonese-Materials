@@ -1,0 +1,64 @@
+/* Changelog (What's new): essentials only — one short entry per
+ * day, grouped by date, complete in EN / FR / zh-CN, no QA report.
+ * Run: bun test client/src/changelog.test.ts */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { CHANGELOG, groupChangelogByDate } from "./changelog";
+
+describe("changelog EN/FR/zh-CN, essentials only", () => {
+  test("one entry per day, newest first, grouped by date", () => {
+    const dates = CHANGELOG.map((e) => e.date);
+    for (const date of dates) expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(dates).toEqual([...new Set(dates)]);
+    expect(dates).toEqual([...dates].sort().reverse());
+    const groups = groupChangelogByDate(CHANGELOG);
+    expect(groups.map((g) => g.date)).toEqual(dates);
+    expect(groups.flatMap((g) => g.entries)).toEqual(CHANGELOG);
+  });
+
+  test("short: at most 4 brief items per entry, all three languages", () => {
+    for (const entry of CHANGELOG) {
+      expect(entry.en.items.length).toBeLessThanOrEqual(4);
+      for (const lang of ["en", "fr", "zh"] as const) {
+        expect(entry[lang].title.trim().length).toBeGreaterThan(0);
+        expect(entry[lang].items.length).toBe(entry.en.items.length);
+        for (const item of entry[lang].items) {
+          expect(item.trim().length).toBeGreaterThan(0);
+          expect(item.length).toBeLessThanOrEqual(180);
+        }
+      }
+    }
+  });
+
+  test("no QA report, no rollback/cleanup history", () => {
+    const all = JSON.stringify(CHANGELOG);
+    expect(all).not.toContain("QA");
+    expect(all).not.toContain("WEB-");
+    expect(all.toLowerCase()).not.toContain("rollback");
+    expect(all.toLowerCase()).not.toContain("cleanup");
+    const legacy = readFileSync(new URL("./legacy.ts", import.meta.url), "utf8");
+    expect(legacy).not.toContain('id="footer-qa"');
+    expect(legacy).not.toContain("Rapport QA");
+    expect(legacy).not.toContain("qaReportHTML");
+  });
+
+  test("essentials are there in the three languages", () => {
+    const [latest, lyrics, launch] = CHANGELOG;
+    expect(latest!.en.items.join(" ")).toContain("Duels");
+    expect(latest!.fr.items.join(" ")).toContain("Duels");
+    expect(latest!.zh.items.join(" ")).toContain("对决");
+    expect(lyrics!.en.items.join(" ")).toContain("offline");
+    expect(lyrics!.fr.items.join(" ")).toContain("hors ligne");
+    expect(lyrics!.zh.items.join(" ")).toContain("更新日志");
+    expect(launch!.en.items.join(" ")).toContain("41 lessons");
+    expect(launch!.fr.items.join(" ")).toContain("41 leçons");
+    expect(launch!.zh.items.join(" ")).toContain("41 节课");
+  });
+
+  test("zh version is Simplified Chinese (zh-CN)", () => {
+    const zhText = CHANGELOG.map((e) => e.zh.title + e.zh.items.join("")).join("");
+    expect(zhText).toContain("更新日志");
+    for (const marker of ["唔", "嘅", "咗", "喺", "冇", "俾"])
+      expect(zhText).not.toContain(marker);
+  });
+});

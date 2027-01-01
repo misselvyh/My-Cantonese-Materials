@@ -1,0 +1,1213 @@
+/* Lyrics module, rebuilt from scratch (Lam, 2026-12-31:
+ * "Modules lyrics (public / admin) corrompu, reprendre à 0").
+ *
+ * One self-contained module for both surfaces:
+ *  - public display (Music modal): the sent characters, then
+ *    jyutping, translation and the teacher's note per line, with
+ *    show/hide toggles and key vocabulary;
+ *  - admin editing (Music modal + Admin → Lyrics modal): the
+ *    prefilled edit form when lyrics exist (characters, per-line
+ *    jyutping / translation / teacher's note / region, key
+ *    vocabulary, save / delete), or Bing search (artist + title)
+ *    then the add-lyrics form when they do not.
+ *
+ * Rules that keep it from corrupting itself again:
+ *  - no global draft cache: each mount owns its state and is
+ *    destroyed explicitly; a late server answer never repaints a
+ *    form the admin has started typing in;
+ *  - the form is painted immediately (prefilled from whatever is
+ *    already known) and only its rows repaint afterwards, so the
+ *    textarea never loses focus or cursor to a background load;
+ *  - translations are never touched by this module: annotation
+ *    generation is injected (the offline jyutping / translation
+ *    pipeline), stored annotations win, manually edited lines
+ *    win over regeneration, and an unchanged text saves its
+ *    stored annotation back verbatim;
+ *  - translation-path codes stay in the stored data only; no
+ *    [PATH] badge is ever rendered here.
+ */
+
+export type LyricsLang = "en" | "fr" | "zh";
+export const LYRICS_LANGS: LyricsLang[] = ["en", "fr", "zh"];
+
+export interface LyricsLine {
+  chars: string;
+  jyut: string;
+  translation: string;
+  note: string;
+  confidence?: number;
+  lowConfidence?: boolean;
+  path?: string;
+  model?: string;
+  elapsedMs?: number;
+  downloadedBytes?: number;
+  noteRegion?: string;
+  edited?: boolean;
+}
+
+export interface LyricsVocab {
+  chars: string;
+  jyut: string;
+  meaning: string;
+  region?: string;
+}
+
+export interface LyricsAnnotation {
+  lines: LyricsLine[];
+  vocab: LyricsVocab[];
+}
+
+export type LyricsAnnotations = Partial<
+  Record<LyricsLang, LyricsAnnotation>
+>;
+
+export interface SongRef {
+  videoId: string;
+  title: string;
+  artist: string;
+}
+
+export interface LyricsDisplayData {
+  exists: boolean;
+  deleted?: boolean;
+  title: string;
+  artist: string;
+  text: string;
+  lines: LyricsLine[];
+  vocab: LyricsVocab[];
+}
+
+export interface LyricsLabels {
+  lyrics: string;
+  lyricsNone: string;
+  lyricsLoading: string;
+  lyricsLoadFailed: string;
+  lyricsPreparing: string;
+  retry: string;
+  showJyut: string;
+  showTrans: string;
+  lyricsVocab: string;
+  teacherNote: string;
+  lowConfidence: string;
+  confidence: (n: number) => string;
+  regionLabel: (code: string) => string;
+  showRegion: boolean;
+  showLowConfidence: boolean;
+  bingSearch: string;
+  addLyrics: string;
+  editLyrics: string;
+  saveLyrics: string;
+  deleteLyrics: string;
+  confirmDelete: string;
+  cancel: string;
+  placeholder: string;
+  emptyText: string;
+  existingLoaded: string;
+  regenerate: string;
+  regenerated: string;
+  editorLang: string;
+  editorDetails: string;
+  transcription: string;
+  translation: string;
+  note: string;
+  noteRegion: string;
+  editVocab: string;
+  addVocab: string;
+  removeVocab: string;
+  annotating: string;
+  saved: string;
+  savedIncomplete: string;
+  deleted: string;
+  searchIcon: string;
+}
+
+export function escHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Jyutping tone numbers as superscripts: ngoi3 -> ngoi³. */
+export function supJyut(jyut: string): string {
+  return String(jyut || "").replace(
+    /([A-Za-z])([1-6])(?![0-9])/g,
+    (_m, letter: string, tone: string) =>
+      letter + "¹²³⁴⁵⁶"[Number(tone) - 1],
+  );
+}
+
+export function lyricsTextLines(text: string): string[] {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 120);
+}
+
+/** Bing search by artist + title (+ 歌詞 lyrics), new tab only. */
+export function bingLyricsUrl(title: string, artist: string): string {
+  const who = [artist, title].filter((s) => s && String(s).trim());
+  if (!who.length) return "";
+  return (
+    "https://www.bing.com/search?q=" +
+    encodeURIComponent(who.join(" ") + " 歌詞 lyrics")
+  );
+}
+
+export function bingLyricsButtonHTML(
+  title: string,
+  artist: string,
+  cls: string,
+  labels: LyricsLabels,
+): string {
+  const url = bingLyricsUrl(title, artist);
+  if (!url) return "";
+  const who = [artist, title].filter((s) => s && String(s).trim());
+  return (
+    '<a class="' +
+    escHtml(cls) +
+    ' lyrics-bing-btn" href="' +
+    escHtml(url) +
+    '" target="_blank" rel="noopener noreferrer" aria-label="' +
+    escHtml(labels.bingSearch + " — " + who.join(" · ")) +
+    '">' +
+    labels.searchIcon +
+    escHtml(labels.bingSearch) +
+    "</a>"
+  );
+}
+
+/* Align stored annotation lines with the current text lines:
+ * by position when the counts match, otherwise by characters
+ * (repeated chorus lines keep their order). Lines with no stored
+ * annotation start blank; nothing is invented here. */
+export function alignEditorLines(
+  text: string,
+  annotation: LyricsAnnotation | undefined,
+): LyricsLine[] {
+  const textLines = lyricsTextLines(text);
+  const stored = annotation?.lines ?? [];
+  const byChars = new Map<string, LyricsLine[]>();
+  for (const line of stored) {
+    const queue = byChars.get(line.chars) ?? [];
+    queue.push(line);
+    byChars.set(line.chars, queue);
+  }
+  const used = new Map<string, number>();
+  return textLines.map((chars, i) => {
+    let candidate: LyricsLine | undefined =
+      stored.length === textLines.length ? stored[i] : undefined;
+    if (!candidate || candidate.chars !== chars) {
+      const queue = byChars.get(chars) ?? [];
+      const idx = used.get(chars) ?? 0;
+      candidate = queue[idx];
+      used.set(chars, idx + 1);
+    }
+    if (candidate) return { ...candidate, chars };
+    return {
+      chars,
+      jyut: "",
+      translation: "",
+      note: "",
+      noteRegion: "",
+      edited: false,
+    };
+  });
+}
+
+function markEdited(
+  annotations: LyricsAnnotations,
+  generated: LyricsAnnotations,
+): LyricsAnnotations {
+  const out: LyricsAnnotations = {};
+  for (const lang of LYRICS_LANGS) {
+    const ann = annotations[lang];
+    if (!ann) continue;
+    const genLines = generated[lang]?.lines ?? [];
+    out[lang] = {
+      vocab: ann.vocab,
+      lines: ann.lines.map((line, i) => {
+        const gen =
+          genLines[i] && genLines[i].chars === line.chars
+            ? genLines[i]
+            : undefined;
+        const edited =
+          !!line.edited ||
+          !gen ||
+          line.jyut !== (gen.jyut || "") ||
+          line.translation !== (gen.translation || "") ||
+          line.note !== (gen.note || "") ||
+          (line.noteRegion || "") !== (gen.noteRegion || "");
+        return {
+          ...line,
+          edited,
+          path: edited ? "MANUAL" : line.path || gen?.path,
+        };
+      }),
+    };
+  }
+  return out;
+}
+
+/* What gets saved, per language:
+ *  - text unchanged + stored annotation present: the stored
+ *    annotation, aligned to the text, verbatim (translations
+ *    untouched);
+ *  - text changed (or language never annotated): the freshly
+ *    generated annotation, with manually edited lines whose
+ *    characters survive kept as written, and the stored key
+ *    vocabulary kept when there is one. */
+export function mergeAnnotationsForSave(args: {
+  text: string;
+  originalText: string;
+  current: LyricsAnnotations;
+  generated: LyricsAnnotations;
+}): LyricsAnnotations {
+  const text = args.text.trim();
+  const textChanged = text !== String(args.originalText || "").trim();
+  const out: LyricsAnnotations = {};
+  for (const lang of LYRICS_LANGS) {
+    const current = args.current[lang];
+    if (!textChanged && current && current.lines.length) {
+      out[lang] = {
+        lines: alignEditorLines(text, current),
+        vocab: (current.vocab ?? []).slice(0, 24),
+      };
+      continue;
+    }
+    const manualByChars = new Map<string, LyricsLine>();
+    for (const line of current?.lines ?? []) {
+      if (line.edited && !manualByChars.has(line.chars))
+        manualByChars.set(line.chars, line);
+    }
+    const gen = args.generated[lang] ?? { lines: [], vocab: [] };
+    out[lang] = {
+      lines: gen.lines.map((line) => {
+        const manual = manualByChars.get(line.chars);
+        return manual ? { ...manual, chars: line.chars } : line;
+      }),
+      vocab:
+        current && current.vocab.length
+          ? current.vocab.slice(0, 24)
+          : gen.vocab,
+    };
+  }
+  return markEdited(out, args.generated);
+}
+
+/* ---------------- Public display ---------------- */
+
+export interface LyricsDisplayPrefs {
+  lyricsJyut: boolean;
+  lyricsTrans: boolean;
+  lyricsVocab: boolean;
+  lyricsNotes: boolean;
+}
+
+export function lyricsComplete(data: LyricsDisplayData | null): boolean {
+  if (!data || !data.exists || !data.lines.length) return false;
+  const ok = data.lines.filter((l) => l.jyut && l.translation).length;
+  return ok >= data.lines.length / 2;
+}
+
+export function lyricsDisplayHTML(
+  data: LyricsDisplayData | null,
+  prefs: LyricsDisplayPrefs,
+  labels: LyricsLabels,
+): string {
+  if (!data || !data.exists) {
+    return '<p class="sub">' + escHtml(labels.lyricsNone) + "</p>";
+  }
+  const hasNotes = data.lines.some((l) => l.note);
+  const hasVocab = data.vocab.length > 0;
+  const toggles: [keyof LyricsDisplayPrefs, string][] = [
+    ["lyricsJyut", labels.showJyut],
+    ["lyricsTrans", labels.showTrans],
+  ];
+  if (hasVocab) toggles.push(["lyricsVocab", labels.lyricsVocab]);
+  if (hasNotes) toggles.push(["lyricsNotes", labels.teacherNote]);
+
+  const lines = data.lines
+    .map((line) => {
+      const low = line.lowConfidence && labels.showLowConfidence;
+      return (
+        '<div class="lyrics-line"><div class="zh lyrics-chars">' +
+        escHtml(line.chars) +
+        (low
+          ? ' <span class="badge lyrics-low-badge">' +
+            escHtml(labels.lowConfidence) +
+            (line.confidence !== undefined
+              ? " · " + Math.round(line.confidence * 100) + "%"
+              : "") +
+            "</span>"
+          : "") +
+        "</div>" +
+        (prefs.lyricsJyut && line.jyut
+          ? '<div class="lyrics-jyut">' +
+            escHtml(supJyut(line.jyut)) +
+            "</div>"
+          : "") +
+        (prefs.lyricsTrans && line.translation
+          ? '<div class="lyrics-tr">' +
+            escHtml(line.translation) +
+            "</div>"
+          : "") +
+        (prefs.lyricsNotes && line.note
+          ? '<p class="tnote lyrics-tnote"><b>' +
+            escHtml(labels.teacherNote) +
+            ":</b> " +
+            (line.noteRegion && labels.showRegion
+              ? '<span class="badge region-badge region-' +
+                escHtml(line.noteRegion) +
+                '">' +
+                escHtml(labels.regionLabel(line.noteRegion)) +
+                "</span> "
+              : "") +
+            escHtml(line.note) +
+            "</p>"
+          : "") +
+        "</div>"
+      );
+    })
+    .join("");
+
+  const vocab =
+    hasVocab && prefs.lyricsVocab
+      ? "<h3>" +
+        escHtml(labels.lyricsVocab) +
+        '</h3><div class="lyrics-vocab">' +
+        data.vocab
+          .map(
+            (v) =>
+              '<span class="hchip"><b class="zh">' +
+              escHtml(v.chars) +
+              "</b> " +
+              (prefs.lyricsJyut && v.jyut
+                ? escHtml(supJyut(v.jyut)) + " · "
+                : "") +
+              escHtml(v.meaning) +
+              (v.region && labels.showRegion
+                ? ' <span class="badge region-badge region-' +
+                  escHtml(v.region) +
+                  '">' +
+                  escHtml(labels.regionLabel(v.region)) +
+                  "</span>"
+                : "") +
+              "</span>",
+          )
+          .join("") +
+        "</div>"
+      : "";
+
+  return (
+    '<div class="lyrics-actions lyrics-toggles" role="group">' +
+    toggles
+      .map(
+        ([key, label]) =>
+          '<button type="button" class="toggle" data-lyrics-pref="' +
+          key +
+          '" aria-pressed="' +
+          String(!!prefs[key]) +
+          '">' +
+          escHtml(label) +
+          "</button>",
+      )
+      .join("") +
+    "</div>" +
+    (lyricsComplete(data)
+      ? ""
+      : '<p class="sub" role="status">' +
+        escHtml(labels.lyricsPreparing) +
+        ' <button type="button" class="toolbtn" data-lyrics-retry>' +
+        escHtml(labels.retry) +
+        "</button></p>") +
+    '<div class="lyrics-lines">' +
+    lines +
+    "</div>" +
+    vocab
+  );
+}
+
+export function mountLyricsDisplay(
+  container: HTMLElement,
+  data: LyricsDisplayData | null,
+  prefs: LyricsDisplayPrefs,
+  labels: LyricsLabels,
+  callbacks: {
+    onTogglePref: (key: keyof LyricsDisplayPrefs) => void;
+    onRetry: () => void;
+  },
+): void {
+  container.innerHTML = lyricsDisplayHTML(data, prefs, labels);
+  container
+    .querySelectorAll<HTMLButtonElement>("[data-lyrics-pref]")
+    .forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.lyricsPref as keyof LyricsDisplayPrefs;
+        callbacks.onTogglePref(key);
+        const next = container.querySelector<HTMLButtonElement>(
+          '[data-lyrics-pref="' + key + '"]',
+        );
+        if (next) next.focus();
+      });
+    });
+  const retry =
+    container.querySelector<HTMLButtonElement>("[data-lyrics-retry]");
+  if (retry) retry.addEventListener("click", callbacks.onRetry);
+}
+
+/* ---------------- Admin editor ---------------- */
+
+export interface LyricsEditorLoadResult {
+  exists: boolean;
+  deleted?: boolean;
+  text: string;
+  annotations: LyricsAnnotations;
+}
+
+export interface LyricsEditorDeps {
+  labels: LyricsLabels;
+  lang: LyricsLang;
+  load: (song: SongRef) => Promise<LyricsEditorLoadResult>;
+  annotate: (text: string) => Promise<LyricsAnnotations>;
+  save: (song: SongRef & {
+    text: string;
+    annotations: LyricsAnnotations;
+  }) => Promise<{ annotated: boolean }>;
+  remove: (videoId: string) => Promise<void>;
+  toast: (message: string) => void;
+  /* Unsaved-draft reporting: the host keeps this single draft so
+   * a re-render (language change, admin sync) cannot eat typing.
+   * Reported with dirty=false on save/delete to clear it. */
+  onDraftChange?: (draft: {
+    videoId: string;
+    text: string;
+    annotations: LyricsAnnotations;
+    exists: boolean;
+    dirty: boolean;
+  }) => void;
+}
+
+export interface LyricsEditorOptions {
+  /* Lyrics already known on this device (displayed lyrics, admin
+   * list entry, bundled snapshot): the form opens prefilled with
+   * them while the saved copy is fetched. */
+  seedText?: string;
+  seedAnnotations?: LyricsAnnotations;
+  /* The caller knows this song has lyrics: until the saved text
+   * is in hand the form shows its loading state, never an empty
+   * add-lyrics form that could overwrite them. */
+  knownExists?: boolean;
+  /* The seed is an unsaved draft: a late server answer must not
+   * overwrite it. */
+  seedDirty?: boolean;
+  compact?: boolean;
+  showDelete?: boolean;
+  onSaved?: () => void;
+  onDeleted?: () => void;
+  onCancel?: () => void;
+}
+
+export interface LyricsEditorHandle {
+  videoId: string;
+  isDirty: () => boolean;
+  destroy: () => void;
+}
+
+const REGION_CODES = ["", "canton", "hk", "both"];
+
+export function mountLyricsEditor(
+  container: HTMLElement,
+  song: SongRef,
+  deps: LyricsEditorDeps,
+  opts: LyricsEditorOptions = {},
+): LyricsEditorHandle {
+  const labels = deps.labels;
+  let destroyed = false;
+  let dirty = !!opts.seedDirty;
+  let exists = !!opts.knownExists || !!String(opts.seedText || "").trim();
+  let text = opts.seedText || "";
+  let originalText = text;
+  let annotations: LyricsAnnotations = opts.seedAnnotations ?? {};
+  let langTab: LyricsLang = deps.lang;
+  let loading = true;
+  let loadError = false;
+  let busy = false;
+  let rowsTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const seedKnown = !!text.trim();
+  function notifyDraft(): void {
+    if (deps.onDraftChange)
+      deps.onDraftChange({
+        videoId: song.videoId,
+        text,
+        annotations,
+        exists,
+        dirty,
+      });
+  }
+  function markDirty(): void {
+    dirty = true;
+    collect();
+    notifyDraft();
+  }
+  /* Editable from the first paint when we already have the text
+   * (or know there is none); read-only only while a known song's
+   * saved text is still in flight. */
+  const locked = () => loading && exists && !seedKnown && !dirty;
+
+  function regionOptions(selected: string): string {
+    return REGION_CODES.map(
+      (code) =>
+        '<option value="' +
+        code +
+        '"' +
+        (selected === code ? " selected" : "") +
+        ">" +
+        escHtml(labels.regionLabel(code)) +
+        "</option>",
+    ).join("");
+  }
+
+  function rowsHTML(): string {
+    const lines = alignEditorLines(text, annotations[langTab]);
+    const vocab = annotations[langTab]?.vocab ?? [];
+    const lineRows = lines
+      .map((line) => {
+        const low = line.lowConfidence && labels.showLowConfidence;
+        return (
+          '<fieldset class="lyrics-editor-line" data-le-line' +
+          ' data-le-chars="' +
+          escHtml(line.chars) +
+          '" data-le-confidence="' +
+          (line.confidence !== undefined ? line.confidence : "") +
+          '" data-le-low="' +
+          (line.lowConfidence ? "1" : "0") +
+          '" data-le-path="' +
+          escHtml(line.path || "") +
+          '" data-le-edited="' +
+          (line.edited ? "1" : "0") +
+          '"><legend><span class="zh">' +
+          escHtml(line.chars) +
+          "</span>" +
+          (line.confidence !== undefined
+            ? ' <span class="badge voice">' +
+              escHtml(
+                labels.confidence(Math.round(line.confidence * 100)),
+              ) +
+              "</span>"
+            : "") +
+          (low
+            ? ' <span class="badge lyrics-low-badge">' +
+              escHtml(labels.lowConfidence) +
+              "</span>"
+            : "") +
+          "</legend>" +
+          "<label>" +
+          escHtml(labels.transcription) +
+          '<input data-le-jyut maxlength="2000" value="' +
+          escHtml(line.jyut || "") +
+          '" aria-label="' +
+          escHtml(labels.transcription + " " + line.chars) +
+          '"></label>' +
+          "<label>" +
+          escHtml(labels.translation) +
+          '<textarea data-le-trans rows="2" maxlength="2000" aria-label="' +
+          escHtml(labels.translation + " " + line.chars) +
+          '">' +
+          escHtml(line.translation || "") +
+          "</textarea></label>" +
+          '<div class="form-row"><label>' +
+          escHtml(labels.note) +
+          '<input data-le-note maxlength="1000" value="' +
+          escHtml(line.note || "") +
+          '" aria-label="' +
+          escHtml(labels.note + " " + line.chars) +
+          '"></label>' +
+          "<label>" +
+          escHtml(labels.noteRegion) +
+          '<select data-le-region aria-label="' +
+          escHtml(labels.noteRegion + " " + line.chars) +
+          '">' +
+          regionOptions(line.noteRegion || "") +
+          "</select></label></div></fieldset>"
+        );
+      })
+      .join("");
+    const vocabRows = vocab
+      .map(
+        (v) =>
+          '<div class="lyrics-editor-vocab" data-le-vocab>' +
+          "<label>" +
+          escHtml(labels.lyrics) +
+          '<input data-le-vocab-chars maxlength="100" value="' +
+          escHtml(v.chars || "") +
+          '" aria-label="' +
+          escHtml(labels.editVocab) +
+          '"></label>' +
+          "<label>" +
+          escHtml(labels.transcription) +
+          '<input data-le-vocab-jyut maxlength="200" value="' +
+          escHtml(v.jyut || "") +
+          '" aria-label="' +
+          escHtml(labels.transcription) +
+          '"></label>' +
+          "<label>" +
+          escHtml(labels.translation) +
+          '<input data-le-vocab-meaning maxlength="500" value="' +
+          escHtml(v.meaning || "") +
+          '" aria-label="' +
+          escHtml(labels.translation) +
+          '"></label>' +
+          "<label>" +
+          escHtml(labels.noteRegion) +
+          '<select data-le-vocab-region aria-label="' +
+          escHtml(labels.noteRegion) +
+          '">' +
+          regionOptions(v.region || "") +
+          "</select></label>" +
+          '<button type="button" class="toolbtn alt" data-le-vocab-remove>' +
+          escHtml(labels.removeVocab) +
+          "</button></div>",
+      )
+      .join("");
+    return (
+      '<div class="lyrics-editor-rows">' +
+      lineRows +
+      "</div>" +
+      '<h4 class="teacher-sub">' +
+      escHtml(labels.editVocab) +
+      "</h4>" +
+      "<div data-le-vocab-list>" +
+      vocabRows +
+      "</div>" +
+      '<button type="button" class="btn light" data-le-vocab-add>' +
+      escHtml(labels.addVocab) +
+      "</button>"
+    );
+  }
+
+  function statusHTML(): string {
+    if (loading)
+      return (
+        '<p class="sub" role="status">' +
+        escHtml(labels.lyricsLoading) +
+        "</p>"
+      );
+    if (loadError)
+      return (
+        '<p class="form-error" role="alert">' +
+        escHtml(labels.lyricsLoadFailed) +
+        ' <button type="button" class="toolbtn" data-le-retry>' +
+        escHtml(labels.retry) +
+        "</button></p>"
+      );
+    if (exists && text.trim())
+      return (
+        '<p class="voice-status" role="status">' +
+        escHtml(labels.existingLoaded) +
+        " · " +
+        lyricsTextLines(text).length +
+        " " +
+        escHtml(labels.lyrics) +
+        "</p>"
+      );
+    return "";
+  }
+
+  function paint(): void {
+    if (destroyed) return;
+    container.innerHTML =
+      '<div class="lyrics-editor">' +
+      '<div data-le-status>' +
+      statusHTML() +
+      "</div>" +
+      "<label>" +
+      escHtml(labels.lyrics) +
+      '<textarea class="lyrics-editor-text" data-le-text rows="' +
+      (opts.compact ? 6 : 10) +
+      '" maxlength="6000" placeholder="' +
+      escHtml(labels.placeholder) +
+      '" aria-label="' +
+      escHtml(labels.lyrics) +
+      '"' +
+      (locked() ? " readonly" : "") +
+      ">" +
+      escHtml(text) +
+      "</textarea></label>" +
+      '<div class="lyrics-actions">' +
+      '<button type="button" class="btn light" data-le-regenerate>' +
+      escHtml(labels.regenerate) +
+      "</button>" +
+      '<span class="lyrics-editor-lang" role="group" aria-label="' +
+      escHtml(labels.editorLang) +
+      '">' +
+      LYRICS_LANGS.map(
+        (l) =>
+          '<button type="button" class="toggle" data-le-lang="' +
+          l +
+          '" aria-pressed="' +
+          String(langTab === l) +
+          '">' +
+          (l === "zh" ? "中文" : l.toUpperCase()) +
+          "</button>",
+      ).join("") +
+      "</span></div>" +
+      (opts.compact
+        ? '<details class="lyrics-editor-details"><summary>' +
+          escHtml(labels.editorDetails) +
+          '</summary><div data-le-rows>' +
+          rowsHTML() +
+          "</div></details>"
+        : '<div data-le-rows>' + rowsHTML() + "</div>") +
+      '<p class="form-error" data-le-error role="alert" hidden></p>' +
+      '<p class="sub" data-le-busy role="status" hidden>' +
+      escHtml(labels.annotating) +
+      "</p>" +
+      '<div class="lyrics-actions">' +
+      '<button type="button" class="btn primary" data-le-save>' +
+      escHtml(exists ? labels.saveLyrics : labels.addLyrics) +
+      "</button>" +
+      (exists && opts.showDelete !== false
+        ? '<button type="button" class="btn light" data-le-delete>' +
+          escHtml(labels.deleteLyrics) +
+          "</button>"
+        : "") +
+      (opts.onCancel
+        ? '<button type="button" class="btn light" data-le-cancel>' +
+          escHtml(labels.cancel) +
+          "</button>"
+        : "") +
+      "</div></div>";
+    bind();
+  }
+
+  /* Repaint only the status line + rows + action buttons: the
+   * textarea (focus, cursor, scroll) is never touched after the
+   * first paint except when adopting the saved text before the
+   * admin has typed anything. */
+  function paintStatus(): void {
+    const box = container.querySelector("[data-le-status]");
+    if (box) {
+      box.innerHTML = statusHTML();
+      bindRetry();
+    }
+    const saveBtn =
+      container.querySelector<HTMLButtonElement>("[data-le-save]");
+    if (saveBtn && !busy)
+      saveBtn.textContent = exists
+        ? labels.saveLyrics
+        : labels.addLyrics;
+    const textEl =
+      container.querySelector<HTMLTextAreaElement>("[data-le-text]");
+    if (textEl) textEl.readOnly = locked();
+  }
+
+  function paintRows(): void {
+    const rows = container.querySelector("[data-le-rows]");
+    if (!rows) return;
+    rows.innerHTML = rowsHTML();
+    bindRows();
+  }
+
+  function showError(message: string): void {
+    const err = container.querySelector<HTMLElement>("[data-le-error]");
+    if (!err) return;
+    err.textContent = message || "";
+    err.hidden = !message;
+  }
+
+  function setBusy(on: boolean): void {
+    busy = on;
+    const note = container.querySelector<HTMLElement>("[data-le-busy]");
+    if (note) note.hidden = !on;
+    container
+      .querySelectorAll<HTMLButtonElement>(
+        "[data-le-save],[data-le-delete],[data-le-regenerate]",
+      )
+      .forEach((btn) => {
+        btn.disabled = on;
+      });
+  }
+
+  function collect(): void {
+    const textEl =
+      container.querySelector<HTMLTextAreaElement>("[data-le-text]");
+    if (textEl) text = textEl.value;
+    const rows = container.querySelectorAll("[data-le-line]");
+    if (rows.length) {
+      const lines: LyricsLine[] = [];
+      rows.forEach((row) => {
+        const el = row as HTMLElement;
+        const get = (sel: string) => {
+          const field = row.querySelector<
+            HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+          >(sel);
+          return field ? field.value : "";
+        };
+        lines.push({
+          chars: el.dataset.leChars || "",
+          jyut: get("[data-le-jyut]").trim(),
+          translation: get("[data-le-trans]").trim(),
+          note: get("[data-le-note]").trim(),
+          noteRegion: get("[data-le-region]") || "",
+          confidence: el.dataset.leConfidence
+            ? Number(el.dataset.leConfidence)
+            : undefined,
+          lowConfidence: el.dataset.leLow === "1",
+          path:
+            el.dataset.leEdited === "1"
+              ? "MANUAL"
+              : el.dataset.lePath || undefined,
+          edited: el.dataset.leEdited === "1",
+        });
+      });
+      const ann = annotations[langTab] ?? { lines: [], vocab: [] };
+      ann.lines = lines;
+      annotations[langTab] = ann;
+    }
+    const vocabRows = container.querySelectorAll("[data-le-vocab]");
+    if (vocabRows.length || container.querySelector("[data-le-vocab-list]")) {
+      const vocab: LyricsVocab[] = [];
+      vocabRows.forEach((row) => {
+        const get = (sel: string) => {
+          const field = row.querySelector<
+            HTMLInputElement | HTMLSelectElement
+          >(sel);
+          return field ? field.value.trim() : "";
+        };
+        const chars = get("[data-le-vocab-chars]");
+        if (!chars) return;
+        vocab.push({
+          chars,
+          jyut: get("[data-le-vocab-jyut]"),
+          meaning: get("[data-le-vocab-meaning]"),
+          region: get("[data-le-vocab-region]") || "",
+        });
+      });
+      const ann = annotations[langTab] ?? { lines: [], vocab: [] };
+      ann.vocab = vocab.slice(0, 24);
+      annotations[langTab] = ann;
+    }
+  }
+
+  function bindRetry(): void {
+    const retry =
+      container.querySelector<HTMLButtonElement>("[data-le-retry]");
+    if (retry)
+      retry.addEventListener("click", () => {
+        loadError = false;
+        loading = true;
+        paintStatus();
+        startLoad();
+      });
+  }
+
+  function bindRows(): void {
+    container
+      .querySelectorAll(
+        "[data-le-line] input,[data-le-line] textarea," +
+          "[data-le-line] select,[data-le-vocab] input," +
+          "[data-le-vocab] select",
+      )
+      .forEach((field) => {
+        field.addEventListener("input", () => {
+          dirty = true;
+          const row = (field as HTMLElement).closest(
+            "[data-le-line]",
+          ) as HTMLElement | null;
+          if (row) row.dataset.leEdited = "1";
+          collect();
+          notifyDraft();
+        });
+        field.addEventListener("change", collect);
+      });
+    const addBtn =
+      container.querySelector<HTMLButtonElement>("[data-le-vocab-add]");
+    if (addBtn)
+      addBtn.addEventListener("click", () => {
+        collect();
+        const ann = annotations[langTab] ?? { lines: [], vocab: [] };
+        ann.vocab = [
+          ...(ann.vocab ?? []),
+          { chars: "", jyut: "", meaning: "", region: "" },
+        ].slice(0, 24);
+        annotations[langTab] = ann;
+        dirty = true;
+        notifyDraft();
+        paintRows();
+      });
+    container
+      .querySelectorAll<HTMLButtonElement>("[data-le-vocab-remove]")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const row = btn.closest("[data-le-vocab]");
+          if (row) row.remove();
+          markDirty();
+          paintRows();
+        });
+      });
+  }
+
+  function bind(): void {
+    const textEl =
+      container.querySelector<HTMLTextAreaElement>("[data-le-text]");
+    if (textEl)
+      textEl.addEventListener("input", () => {
+        markDirty();
+        /* Rows follow the text, debounced: rebuilding every
+         * fieldset on each keystroke is what made typing crawl. */
+        if (rowsTimer) clearTimeout(rowsTimer);
+        rowsTimer = setTimeout(() => {
+          if (!destroyed) paintRows();
+        }, 300);
+      });
+    container
+      .querySelectorAll<HTMLButtonElement>("[data-le-lang]")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          collect();
+          langTab = btn.dataset.leLang as LyricsLang;
+          container
+            .querySelectorAll<HTMLButtonElement>("[data-le-lang]")
+            .forEach((other) =>
+              other.setAttribute(
+                "aria-pressed",
+                String(other.dataset.leLang === langTab),
+              ),
+            );
+          paintRows();
+        });
+      });
+    const regen = container.querySelector<HTMLButtonElement>(
+      "[data-le-regenerate]",
+    );
+    if (regen)
+      regen.addEventListener("click", () => {
+        collect();
+        const current = text.trim();
+        if (!current) {
+          showError(labels.emptyText);
+          return;
+        }
+        setBusy(true);
+        deps
+          .annotate(current)
+          .then((generated) => {
+            if (destroyed) return;
+            annotations = mergeAnnotationsForSave({
+              text: current,
+              originalText: "", // force regeneration path
+              current: annotations,
+              generated,
+            });
+            dirty = true;
+            notifyDraft();
+            paintRows();
+            deps.toast(labels.regenerated);
+          })
+          .catch((e: unknown) => {
+            if (!destroyed)
+              showError(
+                e instanceof Error ? e.message : labels.lyricsLoadFailed,
+              );
+          })
+          .finally(() => {
+            if (!destroyed) setBusy(false);
+          });
+      });
+    const saveBtn =
+      container.querySelector<HTMLButtonElement>("[data-le-save]");
+    if (saveBtn)
+      saveBtn.addEventListener("click", () => {
+        collect();
+        const current = text.trim();
+        if (!current) {
+          showError(labels.emptyText);
+          return;
+        }
+        if (locked()) return;
+        showError("");
+        setBusy(true);
+        deps
+          .annotate(current)
+          .then((generated) =>
+            deps.save({
+              ...song,
+              text: current,
+              annotations: mergeAnnotationsForSave({
+                text: current,
+                originalText,
+                current: annotations,
+                generated,
+              }),
+            }),
+          )
+          .then((res) => {
+            dirty = false;
+            exists = true;
+            originalText = current;
+            notifyDraft();
+            deps.toast(
+              res && res.annotated === false
+                ? labels.savedIncomplete
+                : labels.saved,
+            );
+            if (opts.onSaved) opts.onSaved();
+          })
+          .catch((e: unknown) => {
+            if (!destroyed)
+              showError(
+                e instanceof Error ? e.message : labels.lyricsLoadFailed,
+              );
+          })
+          .finally(() => {
+            if (!destroyed) {
+              setBusy(false);
+              paintStatus();
+            }
+          });
+      });
+    const delBtn =
+      container.querySelector<HTMLButtonElement>("[data-le-delete]");
+    if (delBtn)
+      delBtn.addEventListener("click", () => {
+        if (!delBtn.dataset.confirming) {
+          delBtn.dataset.confirming = "1";
+          delBtn.textContent = labels.confirmDelete;
+          setTimeout(() => {
+            if (delBtn.isConnected) {
+              delBtn.dataset.confirming = "";
+              delBtn.textContent = labels.deleteLyrics;
+            }
+          }, 3500);
+          return;
+        }
+        setBusy(true);
+        deps
+          .remove(song.videoId)
+          .then(() => {
+            dirty = false;
+            exists = false;
+            notifyDraft();
+            deps.toast(labels.deleted);
+            if (opts.onDeleted) opts.onDeleted();
+            else if (opts.onSaved) opts.onSaved();
+          })
+          .catch((e: unknown) => {
+            if (!destroyed)
+              showError(
+                e instanceof Error ? e.message : labels.lyricsLoadFailed,
+              );
+          })
+          .finally(() => {
+            if (!destroyed) setBusy(false);
+          });
+      });
+    const cancelBtn =
+      container.querySelector<HTMLButtonElement>("[data-le-cancel]");
+    if (cancelBtn)
+      cancelBtn.addEventListener("click", () => {
+        collect();
+        if (opts.onCancel) opts.onCancel();
+      });
+    bindRetry();
+    bindRows();
+  }
+
+  function adopt(result: LyricsEditorLoadResult): void {
+    loading = false;
+    if (dirty) {
+      /* Unsaved typing wins over a late server answer; only the
+       * existence flag (save vs add, delete button) is updated. */
+      exists = result.exists || exists;
+      paintStatus();
+      return;
+    }
+    if (result.exists && result.text.trim()) {
+      exists = true;
+      text = result.text;
+      originalText = result.text;
+      annotations = result.annotations ?? {};
+      loadError = false;
+    } else if (result.deleted) {
+      /* Deleted on the server: the bundled/display seed must not
+       * resurrect the lyrics in the form. */
+      exists = false;
+      text = "";
+      originalText = "";
+      annotations = {};
+      loadError = false;
+    } else if (seedKnown) {
+      /* Server has no row yet (e.g. shared copy) but lyrics are
+       * displayed from the bundled snapshot: keep them in the
+       * form so saving stores exactly what is shown. */
+      exists = true;
+      loadError = false;
+    } else {
+      exists = false;
+      text = "";
+      originalText = "";
+      annotations = {};
+      loadError = false;
+    }
+    /* Adopt into the painted form without a full repaint when the
+     * text is unchanged; otherwise update the textarea value
+     * (the admin has not typed, so no cursor to preserve). */
+    const textEl =
+      container.querySelector<HTMLTextAreaElement>("[data-le-text]");
+    if (textEl && textEl.value !== text) textEl.value = text;
+    paintStatus();
+    paintRows();
+    /* Delete button appears/disappears with existence: repaint
+     * the action row only via a full paint when it changed and
+     * the form is not being typed in. */
+    const hasDelete = !!container.querySelector("[data-le-delete]");
+    const wantDelete = exists && opts.showDelete !== false;
+    if (hasDelete !== wantDelete && !dirty) paint();
+  }
+
+  function startLoad(): void {
+    const timeout = new Promise<never>((_resolve, reject) => {
+      setTimeout(() => reject(new Error("lyrics load timed out")), 15000);
+    });
+    Promise.race([deps.load(song), timeout])
+      .then((result) => {
+        if (!destroyed) adopt(result);
+      })
+      .catch(() => {
+        if (destroyed) return;
+        loading = false;
+        if (dirty || seedKnown) {
+          /* The seed/typing stays editable; saving still works. */
+          loadError = false;
+          paintStatus();
+          return;
+        }
+        if (exists) {
+          /* Known to have lyrics but they could not be loaded:
+           * say so with a retry, never an empty add form. */
+          loadError = true;
+          paintStatus();
+          return;
+        }
+        loadError = false;
+        paintStatus();
+      });
+  }
+
+  paint();
+  startLoad();
+
+  return {
+    videoId: song.videoId,
+    isDirty: () => dirty,
+    destroy: () => {
+      destroyed = true;
+      if (rowsTimer) clearTimeout(rowsTimer);
+    },
+  };
+}

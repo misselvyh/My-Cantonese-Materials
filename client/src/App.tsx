@@ -1,0 +1,600 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { api } from "./api";
+import { initApp, type LearnerSnapshot } from "./legacy";
+
+const DEFAULT_STATE: LearnerSnapshot = {
+  lang: "en",
+  xp: 0,
+  progress: { done: {}, visited: {}, linesHeard: {}, lastLesson: -1 },
+  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
+  gameResults: {},
+  srs: {},
+  learning: { marked: {}, lists: [] },
+};
+
+/* User accounts (restored): a signed-in learner/admin account keeps
+   its progress on the server under its profile; a guest keeps the
+   automatic learner space (verified Muse viewer identity, or
+   progress on this device from the shared link). The session token
+   lives on this device (localStorage, sessionStorage fallback when
+   localStorage is blocked, e.g. Edge tracking prevention). */
+const DEVICE_STATE_KEY = "cantonese-learner-space";
+const AUTH_TOKEN_KEY = "cantonese-auth-token";
+
+function readAuthToken(): string {
+  try {
+    return (
+      window.localStorage.getItem(AUTH_TOKEN_KEY) ||
+      window.sessionStorage.getItem(AUTH_TOKEN_KEY) ||
+      ""
+    );
+  } catch {
+    return "";
+  }
+}
+function writeAuthToken(token: string) {
+  try {
+    if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    try {
+      if (token) window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+      else window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {
+      // Storage unavailable: the session lasts for this page only.
+    }
+  }
+}
+
+function readDeviceState(): LearnerSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(DEVICE_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LearnerSnapshot;
+    return parsed && typeof parsed === "object" && parsed.progress
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDeviceState(snapshot: LearnerSnapshot) {
+  try {
+    window.localStorage.setItem(DEVICE_STATE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Storage unavailable (some webviews): the session still works.
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("request timed out")), ms),
+    ),
+  ]);
+}
+
+export function App() {
+  const stateQuery = useQuery({
+    queryKey: ["learner-state"],
+    // Never hang on the loading screen: if the saved-state request stalls
+    // (flaky connection), time out and open with defaults instead of
+    // leaving a blank/black screen. A later save still persists progress.
+    queryFn: async () => {
+      const [state, catalog] = await Promise.all([
+        withTimeout(api.getState({ authToken: readAuthToken() || undefined }), 10_000),
+        // The admin catalogue overlay is optional at startup: if it fails,
+        // the built-in course still opens exactly as before.
+        withTimeout(api.getCatalog({}), 10_000).catch(() => ({
+          books: [],
+          volumes: [],
+          lessons: [],
+          vocabOverrides: [],
+        })),
+      ]);
+      return { ...state, catalog };
+    },
+    staleTime: Infinity,
+    retry: 1,
+  });
+  const [initFailed, setInitFailed] = useState<string | null>(null);
+  const started = useRef(false);
+  const pending = useRef<LearnerSnapshot | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const ready = stateQuery.isSuccess || stateQuery.isError;
+
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+
+    const flush = () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      const snapshot = pending.current;
+      if (!snapshot) return;
+      pending.current = null;
+      const lang = (["en", "fr", "zh"].includes(snapshot.lang) ? snapshot.lang : "en") as
+        | "en"
+        | "fr"
+        | "zh";
+      const authToken = readAuthToken();
+      if (!authToken) writeDeviceState({ ...snapshot, lang });
+      api
+        .saveState({
+          state: { ...snapshot, lang },
+          authToken: authToken || undefined,
+        })
+        .catch(() => {
+          // Keep the snapshot and retry once shortly; the next progress
+          // change also re-saves the full state.
+          if (!pending.current) pending.current = snapshot;
+          timer.current = setTimeout(flush, 5000);
+        });
+    };
+
+    const saveSnapshot = (snapshot: LearnerSnapshot) => {
+      // Deep-copy: the app keeps mutating its live state objects.
+      pending.current = JSON.parse(JSON.stringify(snapshot)) as LearnerSnapshot;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(flush, 700);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+
+    const tok = () => readAuthToken() || undefined;
+    const services = {
+      getAuthChallenge: () => api.getAuthChallenge({}),
+      registerProfile: (args: {
+        username: string; password: string; gender: string;
+        birthDate: string; nationality: string; email: string;
+        avatar: number; challengeId: string; challengeAnswer: string;
+        importState?: LearnerSnapshot;
+      }) =>
+        api.registerProfile({
+          ...args,
+          importState: args.importState
+            ? {
+                ...args.importState,
+                lang: (["en", "fr", "zh"].includes(args.importState.lang)
+                  ? args.importState.lang
+                  : "en") as "en" | "fr" | "zh",
+              }
+            : undefined,
+        }),
+      signIn: (args: {
+        username: string; password: string; setupCode: string;
+        challengeId: string; challengeAnswer: string;
+      }) => api.signIn(args),
+      signOut: () => api.signOut({ authToken: tok() }),
+      setAuthToken: (token: string) => writeAuthToken(token),
+      updateProfileInfo: (args: {
+        gender: string; birthDate: string; nationality: string;
+        email: string; avatar: number;
+      }) => api.updateProfileInfo({ ...args, authToken: tok() }),
+      changePassword: (currentPassword: string, newPassword: string) =>
+        api.changePassword({
+          authToken: tok(),
+          currentPassword,
+          newPassword,
+        }),
+      adminChangePassword: (currentPassword: string, newPassword: string) =>
+        api.adminChangePassword({
+          authToken: tok(),
+          currentPassword,
+          newPassword,
+        }),
+      requestPasswordReset: (args: {
+        username: string; challengeId: string; challengeAnswer: string;
+      }) => api.requestPasswordReset(args),
+      resetPasswordWithCode: (args: {
+        username: string; code: string; newPassword: string;
+      }) => api.resetPasswordWithCode(args),
+      resetAdminPasswordByOwner: (newPassword: string) =>
+        api.resetAdminPasswordByOwner({ newPassword }),
+      adminListProfiles: () => api.adminListProfiles({ authToken: tok() }),
+      adminDeleteProfile: (profileId: string) =>
+        api.adminDeleteProfile({ authToken: tok(), profileId }),
+      adminSetProfileAdmin: (profileId: string, isAdmin: boolean) =>
+        api.adminSetProfileAdmin({ authToken: tok(), profileId, isAdmin }),
+      adminIssueResetCode: (profileId: string) =>
+        api.adminIssueResetCode({ authToken: tok(), profileId }),
+      adminSaveEmail: (email: string) =>
+        api.adminSaveEmail({ authToken: tok(), email }),
+      adminDismissResetRequest: (requestId: string) =>
+        api.adminDismissResetRequest({ authToken: tok(), requestId }),
+      sendContactMessage: (args: {
+        subject: string; message: string;
+        challengeId: string; challengeAnswer: string;
+      }) =>
+        api.sendContactMessage({ authToken: tok(), ...args }),
+      adminListContactMessages: () =>
+        api.adminListContactMessages({ authToken: tok() }),
+      adminUpdateContactMessage: (
+        messageId: string,
+        action: "read" | "unread" | "delete",
+      ) =>
+        api.adminUpdateContactMessage({
+          authToken: tok(),
+          messageId,
+          action,
+        }),
+      listDuels: () => api.listDuels({ authToken: tok() }),
+      createDuel: (opponentId: string) =>
+        api.createDuel({ authToken: tok(), opponentId }),
+      submitDuelScore: (duelId: string, score: number, timeMs: number) =>
+        api.submitDuelScore({ authToken: tok(), duelId, score, timeMs }),
+      cancelDuel: (duelId: string) =>
+        api.cancelDuel({ authToken: tok(), duelId }),
+      translateTexts: async (lang: "fr" | "zh", texts: string[]) =>
+        (await api.translateTexts({ lang, texts })).translations,
+      translateSentences: (
+        lang: "en" | "fr" | "zh",
+        lessonTitle: string,
+        lines: { id: string; speaker: string; chars: string; jyut: string; section: string }[],
+      ) =>
+        api.translateSentences({
+          authToken: tok(),
+          lang,
+          lessonTitle,
+          lines,
+        }),
+      getPlaylistTracks: (force?: boolean) => api.getPlaylistTracks({ force }),
+      getLyricsVideoIds: () => api.getLyricsVideoIds({}),
+      getSongLyrics: (videoId: string, lang: "en" | "fr" | "zh") =>
+        api.getSongLyrics({ videoId, lang }),
+      adminListSongLyrics: () =>
+        api.adminListSongLyrics({
+          authToken: tok(),
+        }),
+      adminSaveSongLyrics: (song: {
+        videoId: string;
+        title: string;
+        artist: string;
+        text: string;
+        lang: "en" | "fr" | "zh";
+        // Annotation computed in the app by the offline jyutping /
+        // translation modules at save time (EN / FR / 中文), stored
+        // with the lyrics — no AI generation for lyrics.
+        annotations?: {
+          en?: { lines: { chars: string; jyut: string; translation: string; note: string; path?: "TRANSLATION_MEMORY" | "PHRASE_TABLE" | "IMPROVED_RULES" | "FALLBACK_DICT" | "LOW_CONFIDENCE" | "NMT" | "MANUAL" }[]; vocab: { chars: string; jyut: string; meaning: string }[] };
+          fr?: { lines: { chars: string; jyut: string; translation: string; note: string; path?: "TRANSLATION_MEMORY" | "PHRASE_TABLE" | "IMPROVED_RULES" | "FALLBACK_DICT" | "LOW_CONFIDENCE" | "NMT" | "MANUAL" }[]; vocab: { chars: string; jyut: string; meaning: string }[] };
+          zh?: { lines: { chars: string; jyut: string; translation: string; note: string; path?: "TRANSLATION_MEMORY" | "PHRASE_TABLE" | "IMPROVED_RULES" | "FALLBACK_DICT" | "LOW_CONFIDENCE" | "NMT" | "MANUAL" }[]; vocab: { chars: string; jyut: string; meaning: string }[] };
+        };
+      }) =>
+        api.adminSaveSongLyrics({
+          authToken: tok(),
+          ...song,
+        }),
+      adminDeleteSongLyrics: (videoId: string) =>
+        api.adminDeleteSongLyrics({
+          authToken: tok(),
+          videoId,
+        }),
+      adminGetSongLyrics: (videoId: string) =>
+        api.adminGetSongLyrics({
+          authToken: tok(),
+          videoId,
+        }),
+      getModuleSettings: () => api.getModuleSettings({}),
+      adminSaveModuleSettings: (settings: any) =>
+        api.adminSaveModuleSettings({
+          authToken: tok(),
+          settings,
+        }),
+      adminResetModuleSettings: () =>
+        api.adminResetModuleSettings({
+          authToken: tok(),
+        }),
+      adminSaveCulturalNote: (note: {
+        id?: string;
+        region: "canton" | "hk" | "both";
+        lesson: number;
+        lang: "en" | "fr" | "zh";
+        title: string;
+        text: string;
+      }) =>
+        api.adminSaveCulturalNote({
+          authToken: tok(),
+          ...note,
+        }),
+      adminDeleteCulturalNote: (id: string) =>
+        api.adminDeleteCulturalNote({
+          authToken: tok(),
+          id,
+        }),
+      cantoneseTool: (mode: "jyutping" | "translate", lang: "en" | "fr" | "zh", text: string) =>
+        api.cantoneseTool({
+          authToken: tok(),
+          mode,
+          lang,
+          text,
+        }),
+
+      synthesizeSpeech: (text: string, gender: "f" | "m" | "", variant: number, jyutping?: string, ipa?: string) =>
+      api.synthesizeSpeech({
+          authToken: tok(),
+        text,
+        gender,
+        variant,
+        jyutping: jyutping ?? "",
+        ipa: ipa ?? "",
+      }),
+      synthesizeSpeechBatch: (items: { text: string; gender: "f" | "m" | ""; variant: number; jyutping?: string; ipa?: string }[]) =>
+      api.synthesizeSpeechBatch({
+          authToken: tok(),
+        items,
+      }),
+      adminAudioCacheStatus: () =>
+      api.adminAudioCacheStatus({
+          authToken: tok(),
+      }),
+      adminExportBackup: () =>
+      api.adminExportBackup({
+          authToken: tok(),
+      }),
+      adminImportBackup: (mode: "merge" | "replace", sections: Record<string, boolean>, backup: Record<string, unknown>) =>
+      api.adminImportBackup({
+          authToken: tok(),
+        mode,
+        sections: {
+          lessons: !!sections.lessons,
+          vocabulary: !!sections.vocabulary,
+          playlist: !!sections.playlist,
+          lyrics: !!sections.lyrics,
+          extra: !!sections.extra,
+          users: !!sections.users,
+        },
+        backup,
+      }),
+      getVoiceStatus: () => api.getVoiceStatus({}),
+      refreshCatalog: () => api.getCatalog({}),
+      getCatalogVersion: () => api.getCatalogVersion({}),
+      adminSaveBook: (slot: number | null, title: string, meta: string) =>
+        api.adminSaveBook({
+          authToken: tok(),
+          slot,
+          title,
+          meta,
+        }),
+      adminDeleteBook: (slot: number, deleted: boolean) =>
+        api.adminDeleteBook({
+          authToken: tok(),
+          slot,
+          deleted,
+        }),
+      adminSaveVolume: (bookSlot: number, vol: number, label: string) =>
+        api.adminSaveVolume({
+          authToken: tok(),
+          bookSlot,
+          vol,
+          label,
+        }),
+      adminDeleteVolume: (bookSlot: number, vol: number) =>
+        api.adminDeleteVolume({
+          authToken: tok(),
+          bookSlot,
+          vol,
+        }),
+      adminSaveLesson: (lesson: {
+        slot: number | null;
+        bookSlot: number;
+        vol: number;
+        n: number;
+        titleZh: string;
+        titleEn: string;
+        body: unknown[][];
+      }) =>
+        api.adminSaveLesson({
+          authToken: tok(),
+          ...lesson,
+        }),
+      adminDeleteLesson: (
+        slot: number,
+        deleted: boolean,
+        snapshot?: {
+          bookSlot: number;
+          vol: number;
+          n: number;
+          titleZh: string;
+          titleEn: string;
+          body: unknown[][];
+        },
+      ) =>
+        api.adminDeleteLesson({
+          authToken: tok(),
+          slot,
+          deleted,
+          snapshot,
+        }),
+      adminResetLesson: (slot: number) =>
+        api.adminResetLesson({
+          authToken: tok(), slot }),
+      adminSaveVocabOverride: (word: {
+        origChars: string; origJyut: string; chars: string; jyut: string;
+        meaning: string; cat: string;
+        cefr: "" | "A1" | "A2" | "B1" | "B2" | "C1" | "C2"; deleted: boolean;
+      }) =>
+        api.adminSaveVocabOverride({
+          authToken: tok(),
+          ...word,
+        }),
+      adminResetVocabOverride: (origChars: string, origJyut: string) =>
+        api.adminResetVocabOverride({
+          authToken: tok(),
+          origChars,
+          origJyut,
+        }),
+      adminParseLessonPaste: (kind: "dialogue" | "vocab", text: string, lang: "en" | "fr" | "zh") =>
+        api.adminParseLessonPaste({
+          authToken: tok(),
+          kind,
+          text,
+          lang,
+        }),
+    };
+
+    const data = stateQuery.data;
+    // A token the server no longer recognises (expired, signed out
+    // elsewhere, account deleted) is dropped so the guest space
+    // takes over cleanly.
+    if (data && readAuthToken() && !data.user) writeAuthToken("");
+    // Signed-in account / verified viewer state wins when it exists;
+    // otherwise the progress kept on this device (shared link guest).
+    const initialState =
+      data?.saved ? data.state : (readDeviceState() ?? data?.state ?? DEFAULT_STATE);
+    try {
+      initApp(initialState, saveSnapshot, services, {
+        isAdmin: data?.isAdmin ?? false,
+        voice: data?.voice ?? {
+          configured: false,
+          provider: "none" as const,
+          femaleVoice: "",
+          maleVoice: "",
+        },
+        catalog: data?.catalog ?? { books: [], volumes: [], lessons: [], vocabOverrides: [] },
+        moduleSettings: (data as any)?.moduleSettings,
+        culturalNotes: (data as any)?.culturalNotes ?? [],
+        user: data?.user ?? null,
+        adminSetupRequired: data?.adminSetupRequired ?? false,
+      });
+    } catch (firstError) {
+      // A device/browser quirk or an unexpected saved state must not leave
+      // a dead screen: retry once with fresh defaults and no catalogue
+      // overlay. Saves are suppressed in this fallback so the learner's
+      // stored progress is never overwritten by the empty state.
+      try {
+        initApp(DEFAULT_STATE, () => {}, services, {
+          isAdmin: false,
+          voice: {
+            configured: false,
+            provider: "none" as const,
+            femaleVoice: "",
+            maleVoice: "",
+          },
+          catalog: { books: [], volumes: [], lessons: [], vocabOverrides: [] },
+          user: null,
+          adminSetupRequired: false,
+        });
+      } catch {
+        // Never leave a dead shell: offer a reload instead of a black
+        // screen, with the error detail visible for diagnosis.
+        setInitFailed(
+          firstError instanceof Error ? firstError.message : String(firstError),
+        );
+      }
+    }
+    // Listeners intentionally live for the whole session (single-page app).
+  }, [ready, stateQuery.data]);
+
+  if (!ready) {
+    return (
+      <div className="min-h-screen">
+        <SafeAreaTopScrim backgroundColor="var(--bg)" />
+        <div className="loadingwrap" role="status" aria-label="Loading your Cantonese lessons">
+          <span className="seal" aria-hidden="true">
+            粵
+          </span>
+          <p>
+            Loading your lessons…
+            <br />
+            Chargement de tes leçons…
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (initFailed) {
+    return (
+      <div className="min-h-screen">
+        <SafeAreaTopScrim backgroundColor="var(--bg)" />
+        <div className="loadingwrap" role="alert">
+          <span className="seal" aria-hidden="true">
+            粵
+          </span>
+          <p>
+            The app could not start. / L'app n'a pas pu démarrer.
+          </p>
+          {initFailed ? (
+            <p style={{ fontSize: 13, opacity: 0.75, wordBreak: "break-word" }}>
+              {initFailed}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => window.location.reload()}
+          >
+            Reload / Recharger
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Shell markup identical to the existing app; legacy.ts renders into it.
+  return (
+    <>
+      <header className="topbar">
+        <div className="wrap topbar-in">
+          <button
+            type="button"
+            className="brand"
+            aria-label="Cantonese — Lessons / Leçons"
+            onClick={() => {
+              document
+                .querySelector<HTMLButtonElement>('#mainnav button[data-view="lessons"]')
+                ?.click();
+            }}
+          >
+            <span className="seal" aria-hidden="true">
+              粵
+            </span>
+            <span className="txt">Cantonese</span>
+          </button>
+          <nav className="mainnav" id="mainnav" aria-label="Main"></nav>
+          <div className="xp" id="xpbox" title="XP"></div>
+          <button type="button" className="theme-toggle" id="theme-toggle" aria-label="Theme"></button>
+          <div className="langsel" id="langsel" role="group" aria-label="Interface language">
+            <button type="button" data-lang="en" aria-pressed="true">
+              EN
+            </button>
+            <button type="button" data-lang="fr" aria-pressed="false">
+              FR
+            </button>
+            <button type="button" data-lang="zh" aria-pressed="false">
+              中文
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <div id="view-lessons"></div>
+        <div id="view-lesson" hidden></div>
+        <div id="view-vocab" hidden></div>
+        <div id="view-games" hidden></div>
+        <div id="view-music" hidden></div>
+        <div id="view-tools" hidden></div>
+        <div id="view-myspace" hidden></div>
+        <div id="view-admin" hidden></div>
+              </main>
+
+      <footer>
+        <div className="wrap" id="footer"></div>
+      </footer>
+      <div className="toast" id="toast" role="status"></div>
+    </>
+  );
+}

@@ -1,1 +1,227 @@
+/* User accounts guard (Lam, 2027-01-01): registration / sign-in and
+ * admin user management, removed during the share-cleanup, are
+ * restored at her request (she cancelled that cleanup knowing the
+ * public link may be blocked by content review again). This test
+ * pins the restored surface so a later cleanup cannot silently
+ * remove it again, and keeps the security invariants: PBKDF2
+ * password hashes (100 000 iterations, the shared-link cap),
+ * hashed session tokens, anti-bot challenges, encrypted personal
+ * information, admin actions enforced server-side, and the setup
+ * code present only as a hash.
+ * Run: bun test client/src/accounts.test.ts */
+import { describe, expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
+const root = join(import.meta.dir, "..", "..");
+const legacy = readFileSync(join(root, "client/src/legacy.ts"), "utf8");
+const app = readFileSync(join(root, "client/src/App.tsx"), "utf8");
+const actions = readFileSync(join(root, "server/src/actions.ts"), "utf8");
+const schema = readFileSync(join(root, "server/src/schema.ts"), "utf8");
+const migrationNames = readdirSync(join(root, "drizzle"))
+  .filter((f: string) => f.endsWith(".sql"))
+  .sort();
+const migrations = migrationNames.map((f: string) =>
+  readFileSync(join(root, "drizzle", f), "utf8"),
+);
+
+describe("user accounts restored", () => {
+  test("registration / sign-in actions exist and are wired in the client", () => {
+    for (const name of [
+      "getAuthChallenge",
+      "registerProfile",
+      "signIn",
+      "signOut",
+      "updateProfileInfo",
+      "changePassword",
+      "adminChangePassword",
+      "requestPasswordReset",
+      "resetPasswordWithCode",
+      "resetAdminPasswordByOwner",
+    ]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    // One form for everyone: username "admin" routes to the admin
+    // account, any other username to a learner profile.
+    expect(actions).toContain('usernameKey === "admin"');
+    expect(legacy).toContain('id="signin-form"');
+    expect(legacy).toContain('id="register-form"');
+    expect(legacy).toContain('id="forgot-form"');
+    expect(legacy).toContain('id="resetcode-form"');
+    // Required personal information at registration.
+    for (const field of ["gender", "birthDate", "nationality", "email"]) {
+      expect(legacy).toContain(`name="${field}"`);
+    }
+    expect(legacy).toContain('type="password"');
+    expect(legacy).toContain('autocomplete="username"');
+  });
+
+  test("admin user management exists (Admin → Users)", () => {
+    for (const name of [
+      "adminListProfiles",
+      "adminDeleteProfile",
+      "adminSetProfileAdmin",
+      "adminIssueResetCode",
+      "adminSaveEmail",
+      "adminDismissResetRequest",
+    ]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    expect(legacy).toContain('"users","users","adminTabUsers"');
+    expect(legacy).toContain("function loadAdminUsers");
+    // Every admin action goes through the server-side gate with the
+    // session token (owner, admin account or promoted profile).
+    expect(actions).not.toContain("await requireAdmin(ctx);");
+    expect(actions).toContain("await requireAdmin(ctx, args.authToken)");
+  });
+
+  test("account progress is per profile; guests keep the device space", () => {
+    expect(actions).toContain("`profile:${session.profile.id}`");
+    expect(actions).toContain('"profile:admin"');
+    expect(app).toContain("cantonese-learner-space");
+    expect(app).toContain("cantonese-auth-token");
+    // Backup includes the user accounts again.
+    expect(actions).toContain("users: z.boolean().default(true)");
+    expect(legacy).not.toContain("delete backup.users");
+    expect(legacy).toContain('"users","backupSectionUsers"');
+  });
+
+  test("security invariants", () => {
+    expect(actions).toContain("PBKDF2_ITERATIONS = 100_000");
+    expect(actions).toContain("sessionTokenHash");
+    expect(actions).toContain("authChallenges");
+    expect(actions).toContain("profile_encryption_key_v1");
+    expect(actions).toContain("AES-GCM");
+    expect(actions).toContain("lockoutUpdate");
+    expect(actions).toContain("DUMMY_PASSWORD_HASH");
+    // Setup/recovery code: hash only, never the plaintext in source.
+    expect(actions).toContain("ADMIN_SETUP_CODE_HASH");
+    expect(actions).not.toMatch(/setupCode\s*=\s*"/);
+    // No Google sign-in (removed at Lam's request, stays removed).
+    expect(actions).not.toContain("google_sub");
+    expect(legacy).not.toContain("accounts.google.com");
+  });
+
+  test("schema and migration create the account tables", () => {
+    for (const table of [
+      "profiles",
+      "adminAccount",
+      "passwordResetRequests",
+      "authChallenges",
+    ]) {
+      expect(schema).toContain(`export const ${table}`);
+    }
+    const restore =
+      migrations[migrationNames.findIndex((n) => n.startsWith("0025"))] ?? "";
+    for (const table of [
+      "profiles",
+      "admin_account",
+      "password_reset_requests",
+      "auth_challenges",
+    ]) {
+      expect(restore).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
+    }
+    // Rollback cancelled (Lam, 2027-01-01): 0026 dropped the account
+    // tables, so a later migration must recreate every one of them.
+    const dropIdx = migrationNames.findIndex((n) => n.startsWith("0026"));
+    expect(dropIdx).toBeGreaterThan(-1);
+    const afterDrop = migrations.slice(dropIdx + 1).join("\n");
+    for (const table of [
+      "profiles",
+      "admin_account",
+      "password_reset_requests",
+      "auth_challenges",
+    ]) {
+      expect(afterDrop).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
+    }
+  });
+
+  test("contact messages restored: footer Contact + Admin → Messages", () => {
+    // Lam, 2027-01-01: "Il manque messages, Contact" — the contact
+    // messaging left out of the accounts restoration is back.
+    for (const name of [
+      "sendContactMessage",
+      "adminListContactMessages",
+      "adminUpdateContactMessage",
+    ]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    // Footer Contact, signed-in learners only (not the admin).
+    expect(legacy).toContain('id="footer-contact"');
+    expect(legacy).toContain('currentUser.id!=="admin"');
+    expect(legacy).toContain('id="contact-form"');
+    // Admin → Messages tab with read / unread / delete.
+    expect(legacy).toContain('"messages","message","adminTabMessages"');
+    expect(legacy).toContain("function loadAdminMessages");
+    // Server-side guards: session required, anti-bot, rate limits,
+    // encrypted subject/body, admin gate on reading.
+    expect(actions).toContain("contactMessages");
+    expect(schema).toContain("export const contactMessages");
+    const contactMigration =
+      migrations[migrationNames.findIndex((n) => n.startsWith("0028"))] ?? "";
+    expect(contactMigration).toContain(
+      "CREATE TABLE IF NOT EXISTS contact_messages",
+    );
+    // Backup carries the messages with the user accounts again.
+    expect(actions).toContain("contactMessages:");
+  });
+
+  test("duels restored: asynchronous challenges between accounts", () => {
+    // Lam, 2027-01-01: "Il manque les duels" — the duels left out
+    // of the accounts restoration are back.
+    for (const name of [
+      "listDuels",
+      "createDuel",
+      "submitDuelScore",
+      "cancelDuel",
+    ]) {
+      expect(actions).toContain(`${name}: defineAction`);
+      expect(app).toContain(`api.${name}`);
+      expect(legacy).toContain(`services.${name}`);
+    }
+    // Games tab section, refreshed on every opening, with the
+    // explicit asynchronous wording in the three languages.
+    expect(legacy).toContain('id="duels-box"');
+    expect(legacy).toContain("function loadDuels");
+    expect(legacy).toContain("not a live simultaneous game");
+    expect(legacy).toContain("pas une partie en direct simultanée");
+    expect(legacy).toContain("function duelQuestions");
+    expect(legacy).toContain("badgeCatDuels");
+    // Server-side guards: signed-in session, admin is a participant,
+    // one score submission per player, only username/avatar exposed.
+    expect(actions).toContain("requireDuelSession");
+    expect(actions).toContain('session.kind === "admin" ? "admin"');
+    expect(actions).toContain("isNull(schema.duels.challengerScore)");
+    expect(actions).toContain("isNull(schema.duels.opponentScore)");
+    expect(schema).toContain("export const duels");
+    const duelMigration =
+      migrations[migrationNames.findIndex((n) => n.startsWith("0029"))] ?? "";
+    expect(duelMigration).toContain("CREATE TABLE IF NOT EXISTS duels");
+    // Backup carries the duels with the user accounts again, and
+    // deleting an account deletes its duels.
+    expect(actions).toContain("duels: duelRows.map");
+    expect(actions).toContain("delete(schema.duels)");
+  });
+
+  test("Music lyrics modal unchanged: display, then edit / Bing + Add", () => {
+    const modal = legacy.slice(
+      legacy.indexOf('id="lyrics-panel"'),
+      legacy.indexOf('id="lyrics-panel"') + 1400,
+    );
+    expect(modal.indexOf('id="lyrics-display"')).toBeGreaterThan(-1);
+    expect(modal.indexOf('id="lyrics-admin"')).toBeGreaterThan(
+      modal.indexOf('id="lyrics-display"'),
+    );
+    const admin = legacy.slice(legacy.indexOf("function renderLyricsAdmin"));
+    expect(admin.indexOf("bingLyricsBtn(currentTitle,currentArtist")).toBeGreaterThan(-1);
+    expect(admin.indexOf("bingLyricsBtn(currentTitle,currentArtist")).toBeLessThan(
+      admin.indexOf('id="lyrics-add-open"'),
+    );
+  });
+});
