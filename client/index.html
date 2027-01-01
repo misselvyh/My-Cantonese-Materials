@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Apple ecosystem (iPhone / iPad / Mac Safari): home-screen app
+         behaviour, status-bar style, no telephone-number detection
+         mangling lesson numbers, and browser chrome colours that
+         follow the light / dark boot background. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Cantonese" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff6f8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1219" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
+         lives outside the space's routes. -->
+    <link rel="icon" href="data:," />
+    <!-- Warm up the font connections early; the stylesheet itself is
+         injected non-blocking by main.tsx so a slow/blocked Google Fonts
+         can never hold the first paint hostage (black screen). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <!-- Playlist player: warm up YouTube's embed + thumbnail hosts so
+         opening Music on a slow mobile connection starts faster. -->
+    <link rel="preconnect" href="https://www.youtube-nocookie.com" />
+    <link rel="preconnect" href="https://i.ytimg.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <title>My Cantonese Materials — Learn Cantonese</title>
+    <style>
+      /* Instant boot placeholder: painted before any JS/CSS bundle loads,
+         replaced by React on first render. Inline so nothing external
+         can delay it. */
+      html, body { margin: 0; background: #fff6f8; }
+      .bootwrap {
+        min-height: 100dvh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 16px;
+        text-align: center; padding: 40px 20px; box-sizing: border-box;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .bootseal {
+        width: 72px; height: 72px; border-radius: 20px; background: linear-gradient(140deg,#c73a73,#a62b5e);
+        color: #fff; display: flex; align-items: center; justify-content: center;
+        font-size: 40px; font-weight: 900; line-height: 1;
+        box-shadow: 0 4px 0 rgba(0,0,0,.18);
+        animation: bootpulse 1.2s ease-in-out infinite;
+      }
+      .bootwrap p { margin: 0; color: #4a2b3a; font-weight: 600; font-size: 16px; }
+      @keyframes bootpulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme="light"]):not([data-theme="masculine-light"]),
+        html:not([data-theme="light"]):not([data-theme="masculine-light"]) body { background: #1e1219; }
+        html:not([data-theme="light"]):not([data-theme="masculine-light"]) .bootwrap p { color: #cda9ba; }
+      }
+      html[data-theme="dark"], html[data-theme="dark"] body { background: #1e1219; }
+      html[data-theme="masculine"], html[data-theme="masculine"] body { background: #10161d; }
+      html[data-theme="masculine"] .bootwrap p { color: #a8b6c2; }
+      html[data-theme="masculine"] .bootseal { background: linear-gradient(140deg,#2e5f7a,#1d4257); }
+      html[data-theme="masculine-light"], html[data-theme="masculine-light"] body { background: #eef2f5; }
+      html[data-theme="masculine-light"] .bootwrap p { color: #3f5265; }
+      html[data-theme="masculine-light"] .bootseal { background: linear-gradient(140deg,#35698a,#1d4257); }
+      html[data-theme="dark"] .bootwrap p { color: #cda9ba; }
+      @media (prefers-reduced-motion: reduce) { .bootseal { animation: none; } }
+    </style>
+    <script>
+      /* Memorised theme choice, applied before first paint. */
+      try {
+        var th = window.localStorage.getItem("cantonese-theme");
+        document.documentElement.dataset.theme =
+          th === "dark" || th === "masculine" || th === "masculine-light" ? th : "light";
+      } catch (e) {}
+    </script>
+    <script src="./src/main.tsx" type="module"></script>
+  </head>
+  <body>
+    <div data-generated-space-root="">
+      <div class="bootwrap" role="status" aria-label="Loading your Cantonese lessons">
+        <span class="bootseal" aria-hidden="true">粵</span>
+        <p>Loading your lessons…<br />Chargement de tes leçons…</p>
+      </div>
+    </div>
+  </body>
+</html>
