@@ -1841,6 +1841,8 @@ Object.assign(I18N.en, {
   adminPasswordRule: "At least 10 characters, with a letter and a digit.",
   antiBot: "Anti-bot check", antiBotRefresh: "New question",
   antiBotAnswer: "Your answer",
+  antiBotLoading: "Loading the anti-bot question…",
+  antiBotLoadFailed: "The anti-bot question could not load. Tap “New question” and try again.",
   forgotPassword: "Forgot your password?",
   forgotTitle: "Forgot your password?",
   forgotSub: "Enter your username: your request appears in the administrator's panel. She issues a one-time code and sends it to the email address of your account.",
@@ -1932,6 +1934,8 @@ Object.assign(I18N.fr, {
   adminPasswordRule: "Au moins 10 caractères, avec une lettre et un chiffre.",
   antiBot: "Contrôle anti-bot", antiBotRefresh: "Nouvelle question",
   antiBotAnswer: "Ta réponse",
+  antiBotLoading: "Chargement de la question anti-bot…",
+  antiBotLoadFailed: "La question anti-bot n'a pas pu se charger. Touche « Nouvelle question » et réessaie.",
   forgotPassword: "Mot de passe oublié ?",
   forgotTitle: "Mot de passe oublié ?",
   forgotSub: "Entre ton nom d'utilisateur : ta demande apparaît dans le panneau de l'administratrice. Elle émet un code à usage unique et te l'envoie à l'e-mail de ton compte.",
@@ -2023,6 +2027,8 @@ Object.assign(I18N.zh, {
   adminPasswordRule: "最少 10 個字元，要有字母同數字。",
   antiBot: "防機械人檢查", antiBotRefresh: "換一條問題",
   antiBotAnswer: "你嘅答案",
+  antiBotLoading: "載入緊防機械人問題…",
+  antiBotLoadFailed: "防機械人問題載入唔到。撳「換一條問題」再試啦。",
   forgotPassword: "忘記密碼？",
   forgotTitle: "忘記密碼？",
   forgotSub: "輸入你嘅用戶名：你嘅申請會出現喺管理員嘅面板。佢會發一個一次性代碼，寄去你帳戶嘅電郵。",
@@ -2177,7 +2183,8 @@ var ICONS={
   trophy:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 5M17 5h3a3 3 0 0 1-3 5M12 14v4M8.5 21h7M12 18l-1.5 3h3z"/>',
   x:'<path d="m6 6 12 12M18 6 6 18" stroke-width="2.4"/>',
   medal:'<circle cx="12" cy="14" r="5"/><path d="m12 11.5 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 13.8 11 13.5zM8.5 10 5 3h5l2 4 2-4h5l-3.5 7"/>',
-  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>'
+  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>',
+  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>'
 };
 /* Sober masculine themes (dark and light): decorative pictograms get
    straighter equivalents — compass instead of the flower, target
@@ -3278,6 +3285,30 @@ function showView(v){
   });
   window.scrollTo({top:0});
 }
+/* Sign out (Lam, 2027-01-01: "Manque fonctionnalité logout"):
+   one shared action for the top-bar button and the Profile one.
+   The server session is ended best-effort; the token on this
+   device is always cleared, then the app reloads as guest. */
+function signOutNow(btn){
+  if(btn) btn.disabled=true;
+  services.signOut().catch(function(){}).then(function(){
+    services.setAuthToken("");
+    window.location.reload();
+  });
+}
+function renderSignOutTop(){
+  var btn=$("sign-out-top"); if(!btn) return;
+  var signedIn=typeof currentUser!=="undefined"&&!!currentUser;
+  btn.hidden=!signedIn;
+  if(!signedIn) return;
+  btn.innerHTML=icon("logout")+'<span>'+esc(t("signOut"))+"</span>";
+  btn.setAttribute("aria-label",t("signOut"));
+  btn.title=t("signOut");
+  if(!btn.dataset.bound){
+    btn.dataset.bound="1";
+    btn.addEventListener("click",function(){ signOutNow(btn); });
+  }
+}
 function renderNav(){
   var navIcons={lessons:"book",vocab:"languages",games:"flower",music:"music",tools:"tools",myspace:"heart",admin:"pen"};
   /* The Admin tab only appears for the verified Space owner, the
@@ -3321,6 +3352,7 @@ function renderNav(){
   document.documentElement.lang = lang==="zh" ? "zh-CN" : lang;
   applyTheme();
   renderXP();
+  renderSignOutTop();
 }
 /* Theme choice: light, dark, the sober masculine theme or its light
    version — memorised in the saved preferences (and locally, so the
@@ -3556,6 +3588,11 @@ function renderContact(){
     ev.preventDefault();
     var fd=new FormData(form);
     var captcha=captchaOf(form);
+    if(!captcha.challengeId){
+      formError(form,new Error(t("antiBotLoadFailed")),true);
+      bindCaptchas(form);
+      return;
+    }
     var submitBtn=form.querySelector("[type='submit']");
     if(submitBtn) submitBtn.disabled=true;
     services.sendContactMessage({
@@ -10297,18 +10334,39 @@ function loadCaptcha(box){
   if(!box) return;
   var question = box.querySelector(".captcha-question");
   var answer = box.querySelector("[name='captchaAnswer']");
-  if(answer) answer.value = "";
+  var refresh = box.querySelector(".captcha-refresh");
+  /* Sequence guard (Lam, 2027-01-01: "Controle antibot ne
+     fonctionne pas"): overlapping loads — refresh taps, error
+     reloads — must never pair the question of one challenge with
+     the id of another, which made every correct answer fail.
+     Only the latest load may write to the box. */
+  var seq = (Number(box.dataset.captchaSeq || 0) + 1);
+  box.dataset.captchaSeq = String(seq);
+  if(answer){ answer.value = ""; answer.disabled = true; }
+  if(refresh) refresh.disabled = true;
   box.dataset.challengeId = "";
+  if(question) question.textContent = "…";
   services.getAuthChallenge().then(function(res){
+    if(box.dataset.captchaSeq !== String(seq)) return;
     box.dataset.challengeId = res.challengeId;
     if(question) question.textContent = res.question;
+    if(answer) answer.disabled = false;
+    if(refresh) refresh.disabled = false;
   }).catch(function(){
+    if(box.dataset.captchaSeq !== String(seq)) return;
+    box.dataset.challengeId = "";
     if(question) question.textContent = "…";
+    if(refresh) refresh.disabled = false;
   });
 }
 function bindCaptchas(root){
   root.querySelectorAll("[data-captcha]").forEach(function(box){
     loadCaptcha(box);
+    /* Bind the refresh button once per box: formError() re-runs
+       bindCaptchas after every failed submit, and stacked
+       listeners fired several competing challenge loads per tap. */
+    if(box.dataset.captchaBound) return;
+    box.dataset.captchaBound = "1";
     var refresh = box.querySelector(".captcha-refresh");
     if(refresh) refresh.addEventListener("click", function(){
       loadCaptcha(box);
@@ -10323,13 +10381,16 @@ function captchaOf(form){
     challengeAnswer: answer ? answer.value.trim() : "",
   };
 }
-function formError(form, err){
+function formError(form, err, keepCaptcha){
   var el = form.querySelector(".form-error");
   if(el){
     el.textContent = String((err && err.message) || err || "");
     el.hidden = !el.textContent;
   }
-  bindCaptchas(form);
+  /* Server errors consume the single-use challenge, so a fresh
+     question is loaded; purely local errors (passwords differ,
+     question not loaded yet) keep the current one untouched. */
+  if(!keepCaptcha) bindCaptchas(form);
 }
 function guestHasProgress(){
   return xp > 0 || Object.keys(progress.done || {}).length > 0;
@@ -10354,7 +10415,7 @@ function authFormsHTML(){
       +'<div id="signin-setup" hidden><label>'+esc(t("adminSetupCode"))
       +'<input name="setupCode" maxlength="60" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>'
       +'<p class="form-note">'+esc(t("adminSetupCodeHint"))+"</p></div>"
-      +captchaFieldsHTML()
+      /* No anti-bot at sign-in (Lam, 2027-01-01): registration only. */
       +'<p class="form-error" role="alert" hidden></p>'
       +'<div class="form-actions"><button class="btn primary" type="submit">'
       +esc(t("signInBtn"))+"</button></div>"
@@ -10381,7 +10442,6 @@ function authFormsHTML(){
       +esc(t("forgotTitle"))+"</h3>"
       +'<p class="form-note">'+esc(t("forgotSub"))+"</p>"
       +'<label>'+esc(t("username"))+' *<input name="username" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
-      +captchaFieldsHTML()
       +'<p class="form-error" role="alert" hidden></p>'
       +'<p class="form-note" id="forgot-status" role="status"></p>'
       +'<div class="form-actions"><button class="btn primary" type="submit">'
@@ -10426,13 +10486,10 @@ function bindAuthForms(el){
     signin.addEventListener("submit", function(ev){
       ev.preventDefault();
       var fd = new FormData(signin);
-      var captcha = captchaOf(signin);
       services.signIn({
         username: String(fd.get("username") || ""),
         password: String(fd.get("password") || ""),
         setupCode: String(fd.get("setupCode") || ""),
-        challengeId: captcha.challengeId,
-        challengeAnswer: captcha.challengeAnswer,
       }).then(function(res){
         services.setAuthToken(res.token);
         window.location.reload();
@@ -10450,10 +10507,17 @@ function bindAuthForms(el){
       ev.preventDefault();
       var fd = new FormData(register);
       if(String(fd.get("password") || "") !== String(fd.get("confirm") || "")){
-        formError(register, new Error(t("passwordsDontMatch")));
+        formError(register, new Error(t("passwordsDontMatch")), true);
         return;
       }
       var captcha = captchaOf(register);
+      if(!captcha.challengeId){
+        /* Question still loading (or failed to load): never send
+           an empty challenge the server can only reject. */
+        formError(register, new Error(t("antiBotLoadFailed")), true);
+        bindCaptchas(register);
+        return;
+      }
       services.registerProfile({
         username: String(fd.get("username") || ""),
         password: String(fd.get("password") || ""),
@@ -10477,11 +10541,8 @@ function bindAuthForms(el){
     forgot.addEventListener("submit", function(ev){
       ev.preventDefault();
       var fd = new FormData(forgot);
-      var captcha = captchaOf(forgot);
       services.requestPasswordReset({
         username: String(fd.get("username") || ""),
-        challengeId: captcha.challengeId,
-        challengeAnswer: captcha.challengeAnswer,
       }).then(function(res){
         var status = $("forgot-status");
         if(res.adminAccount && res.ownerReset){
@@ -10515,10 +10576,8 @@ function bindAuthForms(el){
           }
         } else if(res.adminAccount){
           if(status) status.textContent = t("adminResetNote");
-          bindCaptchas(forgot);
         } else {
           if(status) status.textContent = t("resetRequestSent");
-          bindCaptchas(forgot);
         }
       }).catch(function(err){ formError(forgot, err); });
     });
@@ -10649,10 +10708,7 @@ function bindAccountForms(el){
   var signOutBtn = $("sign-out-btn");
   if(signOutBtn){
     signOutBtn.addEventListener("click", function(){
-      services.signOut().catch(function(){}).then(function(){
-        services.setAuthToken("");
-        window.location.reload();
-      });
+      signOutNow(signOutBtn);
     });
   }
 }
@@ -10943,6 +10999,17 @@ function renderMySpace(){
   var html='<div class="wrap"><section class="block" style="margin-top:26px"><h2>'
     +esc(t("myspaceTitle"))+'</h2><p class="sub">'
     +esc(t(currentUser ? "profileSubUser" : "profileSubGuest"))+"</p>"
+    /* Sign out right at the top of the Profile when signed in
+       (it used to sit below the avatar picker, easy to miss),
+       plus the top-bar button on every tab. */
+    +(currentUser
+      ? '<div class="account-bar"><span class="account-bar-who">'+who+"</span>"
+        +(isAdmin && !currentUser.mustChangePassword
+          ? '<button type="button" class="btn primary" id="myspace-open-admin">'
+            +esc(t("openAdmin"))+"</button>" : "")
+        +'<button type="button" class="btn light" id="sign-out-btn">'
+        +icon("logout")+esc(t("signOut"))+"</button></div>"
+      : "")
     +(currentUser ? accountFormsHTML() : authFormsHTML())
     +'<div class="myspace-card" style="margin-top:18px"><p class="myspace-who">'+who+"</p>"
     +'<div class="myspace-stats"><span>'+icon("star")+"<b>"+fmt(xp)+"</b> XP</span>"
@@ -10957,14 +11024,6 @@ function renderMySpace(){
         +'" aria-pressed="'+(learner.avatar===i)+'" aria-label="'
         +esc(t("avatarAlt",{n:i+1}))+'"><img src="'+src+'" alt="" width="256" height="256" loading="lazy" decoding="async"></button>';
     }).join("")+"</div></div>"
-    +(currentUser
-      ? '<div class="form-actions">'
-        +(isAdmin && !currentUser.mustChangePassword
-          ? '<button class="btn primary" id="myspace-open-admin">'
-            +esc(t("openAdmin"))+"</button>" : "")
-        +'<button class="btn light" id="sign-out-btn">'
-        +esc(t("signOut"))+"</button></div>"
-      : "")
     +"</div></section></div>";
   el.innerHTML=html;
   labelInputs(el);

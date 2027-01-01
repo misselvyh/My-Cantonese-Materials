@@ -2966,3 +2966,31 @@ html[data-theme="masculine-light"] .duel-row{border-radius:14px}
   .duel-actions .toolbtn{flex:1;justify-content:center}
 }
 
+/* Loading/error screens (App.tsx) use this Tailwind-style class name;
+   defined here so the Cloudflare build needs no Tailwind runtime. */
+.min-h-screen{min-height:100dvh}
+
+/* Sign out (Lam, 2027-01-01): top-bar button on every tab when an
+   account is signed in, plus an account bar at the top of the
+   Profile. Existing theme tokens only. */
+.sign-out-top{flex:none;display:inline-flex;align-items:center;gap:7px;
+  min-height:42px;padding:8px 14px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--line);background:var(--bg2);color:var(--ink);
+  font:inherit;font-weight:800;font-size:13.5px}
+.sign-out-top .ic{width:18px;height:18px;color:var(--rose-d,#b23a5e)}
+.sign-out-top:hover{border-color:var(--rose)}
+.sign-out-top:disabled{opacity:.55;cursor:default}
+.account-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:14px 0 4px}
+.account-bar-who{display:inline-flex;align-items:center;gap:9px;
+  font-weight:800;color:var(--ink);margin-right:auto;min-width:0}
+.account-bar .btn{display:inline-flex;align-items:center;gap:7px}
+.account-bar .btn .ic{width:18px;height:18px}
+.captcha-box input:disabled,.captcha-box button:disabled{opacity:.55}
+@media (max-width:760px){
+  /* Icon only in the crowded phone top bar; the full label stays
+     in the Profile account bar and as the accessible name. */
+  .sign-out-top{width:42px;padding:8px 0;justify-content:center}
+  .sign-out-top span{display:none}
+  .account-bar .btn{flex:1;justify-content:center}
+}

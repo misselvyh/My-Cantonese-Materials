@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     en: {
       title: "Accounts, duels and contact",
       items: [
-        "Sign in or register in Profile: progress, XP and badges follow your account (guests keep theirs on this device). Admin → Users manages accounts.",
+        "Sign in or register in Profile: progress, XP and badges follow your account. Sign out in the top bar; anti-bot check at registration only.",
         "Duels in Games: both players answer the same 10 vocabulary questions, each in their own time.",
         "Signed-in learners can contact the administrator from the footer; messages are read in Admin → Messages.",
         "Resetting your progress now needs a second, confirming tap.",
@@ -48,7 +48,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     fr: {
       title: "Comptes, duels et contact",
       items: [
-        "Connexion et inscription dans Profil : progression, XP et badges suivent ton compte (en invité, ils restent sur cet appareil). Admin → Utilisateurs gère les comptes.",
+        "Connexion et inscription dans Profil : progression, XP et badges suivent ton compte. Déconnexion en haut ; anti-bot à l'inscription seulement.",
         "Duels dans Jeux : les deux joueurs répondent aux mêmes 10 questions de vocabulaire, chacun à son rythme.",
         "Les apprenants connectés peuvent contacter l'administratrice au pied de page ; messages lus dans Admin → Messages.",
         "Réinitialiser ta progression demande maintenant un second toucher de confirmation.",
@@ -57,7 +57,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     zh: {
       title: "账户、对决与联系",
       items: [
-        "在个人资料中登录或注册：进度、XP 和徽章随账户保存（访客保存在这台设备上）。Admin → 用户管理账户。",
+        "在个人资料中登录或注册：进度、XP 和徽章随账户保存（访客保存在这台设备上）。可从顶栏退出登录；防机器人检查只在注册时出现。Admin → 用户管理账户。",
         "游戏中的对决：两名玩家回答相同的 10 道词汇题，各自按自己的节奏完成。",
         "已登录学员可在页尾联系管理员；消息在 Admin → 消息中查看。",
         "重置进度现在需要再次点击确认。",

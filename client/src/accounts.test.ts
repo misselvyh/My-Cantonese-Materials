@@ -106,6 +106,66 @@ describe("user accounts restored", () => {
     expect(legacy).not.toContain("accounts.google.com");
   });
 
+  test("logout visible; anti-bot at registration only (Lam, 2027-01-01)", () => {
+    // "Manque fonctionnalité logout / Retirer controle antibot
+    // pour se logguer / Seulement à l'inscription / Controle
+    // antibot ne fonctionne pas / Intégrer besoin au cycle."
+    // Sign out: top bar on every tab + top of the Profile, one
+    // shared action, token cleared from both storages.
+    expect(app).toContain('id="sign-out-top"');
+    expect(legacy).toContain("function signOutNow");
+    expect(legacy).toContain("function renderSignOutTop");
+    expect(legacy).toContain('class="account-bar"');
+    expect(legacy).toContain('id="sign-out-btn"');
+    expect(app).toContain("window.sessionStorage.removeItem(AUTH_TOKEN_KEY)");
+    // Sign-in and password-reset request: no anti-bot anywhere
+    // (form, client service, server action).
+    const signinForm = legacy.slice(
+      legacy.indexOf('id="signin-form"'),
+      legacy.indexOf('id="register-form"'),
+    );
+    expect(signinForm).not.toContain("captchaFieldsHTML()");
+    const forgotForm = legacy.slice(
+      legacy.indexOf('id="forgot-form"'),
+      legacy.indexOf('id="resetcode-form"'),
+    );
+    expect(forgotForm).not.toContain("captchaFieldsHTML()");
+    const signInAction = actions.slice(
+      actions.indexOf("signIn: defineAction"),
+      actions.indexOf("signOut: defineAction"),
+    );
+    expect(signInAction).not.toContain("challengeId");
+    expect(signInAction).not.toContain("verifyAuthChallenge");
+    const resetAction = actions.slice(
+      actions.indexOf("requestPasswordReset: defineAction"),
+      actions.indexOf("resetPasswordWithCode: defineAction"),
+    );
+    expect(resetAction).not.toContain("challengeId");
+    expect(resetAction).not.toContain("verifyAuthChallenge");
+    // Registration keeps the anti-bot check, validated after the
+    // cheap format checks so a typo does not consume it.
+    const registerForm = legacy.slice(
+      legacy.indexOf('id="register-form"'),
+      legacy.indexOf('id="forgot-form"'),
+    );
+    expect(registerForm).toContain("captchaFieldsHTML()");
+    const registerAction = actions.slice(
+      actions.indexOf("registerProfile: defineAction"),
+      actions.indexOf("signIn: defineAction"),
+    );
+    expect(registerAction).toContain("verifyAuthChallenge");
+    expect(registerAction.indexOf("validateNewPassword")).toBeLessThan(
+      registerAction.indexOf("verifyAuthChallenge"),
+    );
+    // Anti-bot reliability: refresh bound once per box, latest
+    // load wins (no question/id mismatch), empty challenge never
+    // submitted, local errors keep the current question.
+    expect(legacy).toContain("captchaBound");
+    expect(legacy).toContain("captchaSeq");
+    expect(legacy).toContain("antiBotLoadFailed");
+    expect(legacy).toContain("keepCaptcha");
+  });
+
   test("schema and migration create the account tables", () => {
     for (const table of [
       "profiles",

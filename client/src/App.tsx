@@ -35,13 +35,25 @@ function readAuthToken(): string {
   }
 }
 function writeAuthToken(token: string) {
+  // Clear BOTH storages first: a token once kept in the
+  // sessionStorage fallback must never resurrect a session after
+  // sign-out just because localStorage works again.
   try {
-    if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
-    else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore: the fallback below still runs.
+  }
+  try {
+    window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore: nothing else can be cleared.
+  }
+  if (!token) return;
+  try {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
   } catch {
     try {
-      if (token) window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
-      else window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
     } catch {
       // Storage unavailable: the session lasts for this page only.
     }
@@ -172,9 +184,10 @@ export function App() {
               }
             : undefined,
         }),
+      // No anti-bot check at sign-in (Lam, 2027-01-01): it stays on
+      // registration only.
       signIn: (args: {
         username: string; password: string; setupCode: string;
-        challengeId: string; challengeAnswer: string;
       }) => api.signIn(args),
       signOut: () => api.signOut({ authToken: tok() }),
       setAuthToken: (token: string) => writeAuthToken(token),
@@ -194,9 +207,8 @@ export function App() {
           currentPassword,
           newPassword,
         }),
-      requestPasswordReset: (args: {
-        username: string; challengeId: string; challengeAnswer: string;
-      }) => api.requestPasswordReset(args),
+      requestPasswordReset: (args: { username: string }) =>
+        api.requestPasswordReset(args),
       resetPasswordWithCode: (args: {
         username: string; code: string; newPassword: string;
       }) => api.resetPasswordWithCode(args),
@@ -565,6 +577,9 @@ export function App() {
           </button>
           <nav className="mainnav" id="mainnav" aria-label="Main"></nav>
           <div className="xp" id="xpbox" title="XP"></div>
+          {/* Sign out, always reachable from the top bar when an
+              account is signed in (filled in by legacy.ts). */}
+          <button type="button" className="sign-out-top" id="sign-out-top" hidden></button>
           <button type="button" className="theme-toggle" id="theme-toggle" aria-label="Theme"></button>
           <div className="langsel" id="langsel" role="group" aria-label="Interface language">
             <button type="button" data-lang="en" aria-pressed="true">
