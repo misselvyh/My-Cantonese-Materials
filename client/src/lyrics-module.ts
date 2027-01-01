@@ -90,6 +90,8 @@ export interface LyricsLabels {
   lyricsPreparing: string;
   retry: string;
   showJyut: string;
+  showChars: string;
+  copyLyrics: string;
   showTrans: string;
   lyricsVocab: string;
   teacherNote: string;
@@ -335,6 +337,7 @@ export function mergeAnnotationsForSave(args: {
 /* ---------------- Public display ---------------- */
 
 export interface LyricsDisplayPrefs {
+  lyricsChars: boolean;
   lyricsJyut: boolean;
   lyricsTrans: boolean;
   lyricsVocab: boolean;
@@ -358,6 +361,7 @@ export function lyricsDisplayHTML(
   const hasNotes = data.lines.some((l) => l.note);
   const hasVocab = data.vocab.length > 0;
   const toggles: [keyof LyricsDisplayPrefs, string][] = [
+    ["lyricsChars", labels.showChars],
     ["lyricsJyut", labels.showJyut],
     ["lyricsTrans", labels.showTrans],
   ];
@@ -372,12 +376,15 @@ export function lyricsDisplayHTML(
        * the admin editor shows the flag and the value. */
       const low = !!line.lowConfidence;
       return (
-        '<div class="lyrics-line"><div class="zh lyrics-chars">' +
-        escHtml(line.chars) +
-        (low
-          ? ' <span class="lyrics-low-dot" aria-hidden="true"></span>'
+        '<div class="lyrics-line">' +
+        (prefs.lyricsChars
+          ? '<div class="zh lyrics-chars">' +
+            escHtml(line.chars) +
+            (low
+              ? ' <span class="lyrics-low-dot" aria-hidden="true"></span>'
+              : "") +
+            "</div>"
           : "") +
-        "</div>" +
         (prefs.lyricsJyut && line.jyut
           ? '<div class="lyrics-jyut">' +
             escHtml(supJyut(line.jyut)) +
@@ -415,9 +422,10 @@ export function lyricsDisplayHTML(
         data.vocab
           .map(
             (v) =>
-              '<span class="hchip"><b class="zh">' +
-              escHtml(v.chars) +
-              "</b> " +
+              '<span class="hchip">' +
+              (prefs.lyricsChars
+                ? '<b class="zh">' + escHtml(v.chars) + "</b> "
+                : "") +
               (prefs.lyricsJyut && v.jyut
                 ? escHtml(supJyut(v.jyut)) + " · "
                 : "") +
@@ -449,7 +457,11 @@ export function lyricsDisplayHTML(
           "</button>",
       )
       .join("") +
-    "</div>" +
+    '<button type="button" class="toggle lyrics-copy" data-lyrics-copy aria-label="' +
+    escHtml(labels.copyLyrics) +
+    '">' +
+    escHtml(labels.copyLyrics) +
+    "</button></div>" +
     (lyricsComplete(data)
       ? ""
       : '<p class="sub" role="status">' +
@@ -464,6 +476,66 @@ export function lyricsDisplayHTML(
   );
 }
 
+/* Plain-text copy of what is currently displayed (Lam,
+   2027-01-01): title/artist header, then each line with only the
+   visible layers (characters / jyutping / translation / notes),
+   then key vocabulary when shown. Pure, so it is unit-tested. */
+export function lyricsCopyText(
+  data: LyricsDisplayData | null,
+  prefs: LyricsDisplayPrefs,
+  header?: { title?: string; artist?: string },
+): string {
+  if (!data || !data.exists) return "";
+  const out: string[] = [];
+  const title = (header?.title || data.title || "").trim();
+  const artist = (header?.artist || data.artist || "").trim();
+  if (title) out.push(artist ? title + " — " + artist : title, "");
+  for (const line of data.lines) {
+    const parts: string[] = [];
+    if (prefs.lyricsChars && line.chars) parts.push(line.chars);
+    if (prefs.lyricsJyut && line.jyut) parts.push(supJyut(line.jyut));
+    if (prefs.lyricsTrans && line.translation) parts.push(line.translation);
+    if (prefs.lyricsNotes && line.note) parts.push(line.note);
+    if (parts.length) out.push(parts.join("\n"));
+  }
+  if (prefs.lyricsVocab && data.vocab.length) {
+    out.push("");
+    for (const v of data.vocab) {
+      const parts: string[] = [];
+      if (prefs.lyricsChars && v.chars) parts.push(v.chars);
+      if (prefs.lyricsJyut && v.jyut) parts.push(supJyut(v.jyut));
+      if (v.meaning) parts.push(v.meaning);
+      if (parts.length) out.push(parts.join(" · "));
+    }
+  }
+  return out.join("\n").trim();
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to the textarea fallback */
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function mountLyricsDisplay(
   container: HTMLElement,
   data: LyricsDisplayData | null,
@@ -472,6 +544,8 @@ export function mountLyricsDisplay(
   callbacks: {
     onTogglePref: (key: keyof LyricsDisplayPrefs) => void;
     onRetry: () => void;
+    onCopied?: (ok: boolean) => void;
+    header?: { title?: string; artist?: string };
   },
 ): void {
   container.innerHTML = lyricsDisplayHTML(data, prefs, labels);
@@ -490,6 +564,16 @@ export function mountLyricsDisplay(
   const retry =
     container.querySelector<HTMLButtonElement>("[data-lyrics-retry]");
   if (retry) retry.addEventListener("click", callbacks.onRetry);
+  const copyBtn =
+    container.querySelector<HTMLButtonElement>("[data-lyrics-copy]");
+  if (copyBtn)
+    copyBtn.addEventListener("click", () => {
+      void copyTextToClipboard(
+        lyricsCopyText(data, prefs, callbacks.header),
+      ).then((ok) => {
+        if (callbacks.onCopied) callbacks.onCopied(ok);
+      });
+    });
 }
 
 /* ---------------- Admin editor ---------------- */

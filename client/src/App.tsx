@@ -8,7 +8,7 @@ const DEFAULT_STATE: LearnerSnapshot = {
   lang: "en",
   xp: 0,
   progress: { done: {}, visited: {}, linesHeard: {}, lastLesson: -1 },
-  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
+  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
   gameResults: {},
   srs: {},
   learning: { marked: {}, lists: [] },
@@ -301,6 +301,10 @@ export function App() {
         api.adminDeleteProfile({ authToken: tok(), profileId }),
       adminSetProfileAdmin: (profileId: string, isAdmin: boolean) =>
         api.adminSetProfileAdmin({ authToken: tok(), profileId, isAdmin }),
+      adminSetProfileRole: (
+        profileId: string,
+        role: "learner" | "admin" | "superadmin",
+      ) => api.adminSetProfileRole({ authToken: tok(), profileId, role }),
       adminIssueResetCode: (profileId: string) =>
         api.adminIssueResetCode({ authToken: tok(), profileId }),
       adminSaveEmail: (email: string) =>
@@ -699,6 +703,8 @@ export function App() {
         <div id="view-lessons"></div>
         <div id="view-lesson" hidden></div>
         <div id="view-vocab" hidden></div>
+        <div id="view-grammar" hidden></div>
+        <div id="view-culture" hidden></div>
         <div id="view-games" hidden></div>
         <div id="view-music" hidden></div>
         <div id="view-tools" hidden></div>

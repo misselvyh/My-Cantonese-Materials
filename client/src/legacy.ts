@@ -11,7 +11,8 @@ import gamesImg from "./assets/games-characters.webp";
 import gamesSoberImg from "./assets/games-sober.webp";
 import { LESSON_IMAGES, LESSON_IMAGE_FALLBACK, LESSON_IMAGES_SOBER, LESSON_IMAGE_FALLBACK_SOBER } from "./lesson-images";
 import { VOCAB_HERO_IMAGE, VOCAB_HERO_SOBER_IMAGE, VOCAB_THEME_IMAGES, VOCAB_THEME_IMAGES_SOBER, vocabThemeFor } from "./vocab-images";
-import { TEACHER_NOTES, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
+import { TEACHER_NOTES, REGION_VOCAB, REGION_CULTURE, LESSON_REGION_LINKS, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
+import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, shouldPauseSpontaneousPlay, shouldResumeInBackground } from "./app-features";
 import { DEFAULT_MODULE_SETTINGS, PACKAGE_REGISTRY, EXPRESSIONS, normalizeModuleSettings, applyLiteraryJyutping, translateLineOffline, pickCedictGloss, cleanGloss, isBadGloss } from "./offline-modules";
 import { AVATARS } from "./avatars";
 import { PLAYLIST_TRACKS } from "./playlist-data";
@@ -33,7 +34,7 @@ export interface LearnerSnapshot {
   lang: string;
   xp: number;
   progress: { done: Record<string, number>; visited: Record<string, number>; linesHeard: Record<string, Record<string, number>>; lastLesson: number };
-  lessonPrefs: { speed: number; speedV2?: boolean; chars: boolean; jyut: boolean; trad: boolean; gloss: boolean; trans?: boolean; lyricsJyut?: boolean; lyricsTrans?: boolean; lyricsVocab?: boolean; lyricsNotes?: boolean; avatar?: number; theme?: "auto" | "light" | "dark" | "masculine" | "masculine-light" };
+  lessonPrefs: { speed: number; speedV2?: boolean; chars: boolean; jyut: boolean; trad: boolean; gloss: boolean; trans?: boolean; lyricsChars?: boolean; lyricsJyut?: boolean; lyricsTrans?: boolean; lyricsVocab?: boolean; lyricsNotes?: boolean; avatar?: number; theme?: "auto" | "light" | "dark" | "masculine" | "masculine-light" };
   gameResults: Record<string, { plays: number; best: number; last: number; total: number; lastAt: string | null }>;
   srs?: Record<string, { box: number; due: number; seen: number; correct: number; wrong: number; lastAt: number }>;
   learning?: {
@@ -92,6 +93,7 @@ export interface AppServices {
   adminListProfiles: () => Promise<any>;
   adminDeleteProfile: (profileId: string) => Promise<any>;
   adminSetProfileAdmin: (profileId: string, isAdmin: boolean) => Promise<any>;
+  adminSetProfileRole: (profileId: string, role: "learner" | "admin" | "superadmin") => Promise<any>;
   adminIssueResetCode: (profileId: string) => Promise<any>;
   adminSaveEmail: (email: string) => Promise<any>;
   adminSaveEmailConfig: (config: any) => Promise<any>;
@@ -250,8 +252,8 @@ Object.assign(I18N.en, {
   teacherRegionCulture: "Culture — Canton & Hong Kong",
   teacherCultureCanton: "Canton (Guangzhou)", teacherCultureHK: "Hong Kong",
   teacherCultureBoth: "Canton & Hong Kong",
-  regionTypicalCanton: "Typical of Canton", regionTypicalHK: "Typical of Hong Kong",
-  regionTypicalBoth: "Canton & Hong Kong",
+  regionTypicalCanton: "Typical of Guangdong", regionTypicalHK: "Typical of Hong Kong",
+  regionTypicalBoth: "Guangdong & Hong Kong",
   regionCounterpart: "Counterpart: {x}",
   culturalNotesTitle: "Cultural notes — Canton / Hong Kong",
   culturalNotesSub: "Your Canton / Hong Kong notes, shown in lessons.",
@@ -320,8 +322,8 @@ Object.assign(I18N.fr, {
   teacherRegionCulture: "Culture — Canton & Hong Kong",
   teacherCultureCanton: "Canton (Guangzhou)", teacherCultureHK: "Hong Kong",
   teacherCultureBoth: "Canton & Hong Kong",
-  regionTypicalCanton: "Typique de Canton", regionTypicalHK: "Typique de Hong Kong",
-  regionTypicalBoth: "Canton & Hong Kong",
+  regionTypicalCanton: "Typique du Guangdong", regionTypicalHK: "Typique de Hong Kong",
+  regionTypicalBoth: "Guangdong & Hong Kong",
   regionCounterpart: "Équivalent : {x}",
   culturalNotesTitle: "Notes culturelles — Canton / Hong Kong",
   culturalNotesSub: "Tes notes Canton / Hong Kong, affichées dans les leçons.",
@@ -390,8 +392,8 @@ Object.assign(I18N.zh, {
   teacherRegionCulture: "文化——廣州與香港",
   teacherCultureCanton: "廣州", teacherCultureHK: "香港",
   teacherCultureBoth: "廣州與香港",
-  regionTypicalCanton: "廣州常用", regionTypicalHK: "香港常用",
-  regionTypicalBoth: "廣州與香港",
+  regionTypicalCanton: "廣東常用", regionTypicalHK: "香港常用",
+  regionTypicalBoth: "廣東與香港",
   regionCounterpart: "對應講法：{x}",
   culturalNotesTitle: "文化筆記——廣州／香港",
   culturalNotesSub: "你嘅廣州／香港筆記，會喺課文顯示。",
@@ -414,6 +416,108 @@ Object.assign(I18N.zh, {
   nmtWebgpuYes: "呢部裝置有 WebGPU（將來嘅 NMT 可以用；而家冇安裝任何模型）。",
   nmtWebgpuNo: "呢部裝置冇 WebGPU（將來嘅 NMT 只可以用慢嘅 WASM；而家冇安裝任何模型）。",
   toolPackageDisabled: "呢個套件俾管理員停用咗（Admin → 套件）；其他離線資料照樣用得。",
+});
+
+/* Grammar / Culture tabs, roles, reset-email trace, lyrics copy
+   and Google Drive audio (Lam, 2027-01-01). The regional theme is
+   "Typical of Guangdong" (not Canton) alongside "Typical of
+   Hong Kong", in data, filters and display. */
+Object.assign(CATS_I18N, {
+  TYPICAL_HK: { en: "Typical of Hong Kong", fr: "Typique de Hong Kong", zh: "香港常用" },
+  TYPICAL_GUANGDONG: { en: "Typical of Guangdong", fr: "Typique du Guangdong", zh: "廣東常用" },
+});
+Object.assign(I18N.en, {
+  grammar: "Grammar", culture: "Culture",
+  grammarTitle: "Grammar focus", cultureTitle: "Culture notes",
+  grammarSearchPh: "Search grammar… (word, jyutping, lesson)",
+  cultureSearchPh: "Search culture… (theme, word, lesson)",
+  sortLesson: "Lesson order", sortTitle: "Title A–Z",
+  sortTheme: "Theme", sortCefrAsc: "CEFR A1 → C2",
+  sortCefrDesc: "CEFR C2 → A1",
+  subTheme: "Sub-theme", allSubThemes: "All sub-themes",
+  allSources: "All themes", cultureSourceLesson: "Lesson notes",
+  cultureSourceAdmin: "Teacher's notes (admin)",
+  openLessonBtn: "Open the lesson",
+  noGrammarMatch: "No grammar focus matches.",
+  noCultureMatch: "No culture note matches.",
+  roleLearner: "Learner", roleAdmin: "Admin",
+  roleSuperAdmin: "Super-admin", roleLabel: "Role",
+  roleSaved: "Role updated.",
+  resetRequestEmailed: "code emailed automatically",
+  resetEmailFailed: "automatic email failed: {x} — manual code needed",
+  resetEmailNotConfigured: "no email provider configured — manual code needed",
+  resetEmailNoEmail: "no email address on the account — manual code needed",
+  resetEmailThrottled: "automatic email throttled: {x}",
+  codeEmailedNoDisplay: "The code was emailed automatically to the learner. It is not shown here.",
+  resendResetCode: "Resend a code by email",
+  resetRequestExpired: "code expired",
+  lyricsCopy: "Copy lyrics", lyricsCopied: "Lyrics copied!",
+  lyricsCopyFailed: "Copy failed on this device.",
+  showLyricsChars: "Chinese characters",
+  edAudioDriveHint: "Google Drive shared link or direct audio URL",
+  audioDriveFailed: "Original audio could not load (Google Drive file not public?). The generated voice buttons still work.",
+});
+Object.assign(I18N.fr, {
+  grammar: "Grammaire", culture: "Culture",
+  grammarTitle: "Points de grammaire", cultureTitle: "Notes de culture",
+  grammarSearchPh: "Rechercher… (mot, jyutping, leçon)",
+  cultureSearchPh: "Rechercher… (thème, mot, leçon)",
+  sortLesson: "Ordre des leçons", sortTitle: "Titre A–Z",
+  sortTheme: "Thème", sortCefrAsc: "CECR A1 → C2",
+  sortCefrDesc: "CECR C2 → A1",
+  subTheme: "Sous-thème", allSubThemes: "Tous les sous-thèmes",
+  allSources: "Tous les thèmes", cultureSourceLesson: "Notes des leçons",
+  cultureSourceAdmin: "Notes du professeur (admin)",
+  openLessonBtn: "Ouvrir la leçon",
+  noGrammarMatch: "Aucun point de grammaire ne correspond.",
+  noCultureMatch: "Aucune note de culture ne correspond.",
+  roleLearner: "Apprenant", roleAdmin: "Admin",
+  roleSuperAdmin: "Super-admin", roleLabel: "Rôle",
+  roleSaved: "Rôle mis à jour.",
+  resetRequestEmailed: "code envoyé automatiquement par e-mail",
+  resetEmailFailed: "envoi automatique échoué : {x} — code manuel nécessaire",
+  resetEmailNotConfigured: "aucun fournisseur e-mail configuré — code manuel nécessaire",
+  resetEmailNoEmail: "pas d'adresse e-mail sur le compte — code manuel nécessaire",
+  resetEmailThrottled: "envoi automatique limité : {x}",
+  codeEmailedNoDisplay: "Le code a été envoyé automatiquement par e-mail à l'apprenant. Il n'est pas affiché ici.",
+  resendResetCode: "Renvoyer un code par e-mail",
+  resetRequestExpired: "code expiré",
+  lyricsCopy: "Copier les paroles", lyricsCopied: "Paroles copiées !",
+  lyricsCopyFailed: "Copie impossible sur cet appareil.",
+  showLyricsChars: "Caractères chinois",
+  edAudioDriveHint: "Lien partagé Google Drive ou URL audio directe",
+  audioDriveFailed: "Audio original illisible (fichier Google Drive non public ?). Les boutons de voix générée fonctionnent toujours.",
+});
+Object.assign(I18N.zh, {
+  grammar: "文法", culture: "文化",
+  grammarTitle: "文法重點", cultureTitle: "文化筆記",
+  grammarSearchPh: "搜尋文法…（詞、粵拼、課）",
+  cultureSearchPh: "搜尋文化…（主題、詞、課）",
+  sortLesson: "按課次序", sortTitle: "標題 A–Z",
+  sortTheme: "主題", sortCefrAsc: "CEFR A1 → C2",
+  sortCefrDesc: "CEFR C2 → A1",
+  subTheme: "子主題", allSubThemes: "全部子主題",
+  allSources: "全部主題", cultureSourceLesson: "課文筆記",
+  cultureSourceAdmin: "老師筆記（管理員）",
+  openLessonBtn: "打開呢一課",
+  noGrammarMatch: "冇符合嘅文法重點。",
+  noCultureMatch: "冇符合嘅文化筆記。",
+  roleLearner: "學員", roleAdmin: "管理員",
+  roleSuperAdmin: "超級管理員", roleLabel: "角色",
+  roleSaved: "角色已更新。",
+  resetRequestEmailed: "代碼已自動用電郵寄出",
+  resetEmailFailed: "自動電郵失敗：{x}——需要手動代碼",
+  resetEmailNotConfigured: "未設定電郵供應商——需要手動代碼",
+  resetEmailNoEmail: "帳戶冇電郵地址——需要手動代碼",
+  resetEmailThrottled: "自動電郵受限：{x}",
+  codeEmailedNoDisplay: "代碼已自動用電郵寄俾學員，唔會喺呢度顯示。",
+  resendResetCode: "再用電郵寄代碼",
+  resetRequestExpired: "代碼已過期",
+  lyricsCopy: "複製歌詞", lyricsCopied: "歌詞已複製！",
+  lyricsCopyFailed: "呢部裝置複製唔到。",
+  showLyricsChars: "漢字",
+  edAudioDriveHint: "Google Drive 分享連結或者直接音頻 URL",
+  audioDriveFailed: "原聲載入唔到（Google Drive 檔案未公開？）。生成聲音按鈕照樣用得。",
 });
 
 /* Changelog + translation fallback + language preference
@@ -1533,8 +1637,8 @@ Object.assign(I18N.en, {
   smartFailed: "Smart analysis unavailable — a simple local parsing was used instead. Check the fields carefully.",
   smartNothing: "Nothing recognisable in that text. Try one line per replica / word.",
   edAudioUpload: "Original audio for this section (link only)",
-  edAudioUrl: "Audio link (URL)",
-  edAudioUrlPh: "https://…/lesson.mp3",
+  edAudioUrl: "Audio link (Google Drive shared link or URL)",
+  edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "Remove audio",
   edAudioBadUrl: "That audio link does not look like a valid URL (https://…).",
   themeLight: "Theme: light", themeDark: "Theme: dark", themeMasculine: "Theme: sober masculine", themeMasculineLight: "Theme: sober masculine light",
@@ -1596,8 +1700,8 @@ Object.assign(I18N.fr, {
   smartFailed: "Analyse intelligente indisponible — une analyse locale simple a été utilisée. Vérifie bien les cases.",
   smartNothing: "Rien de reconnaissable dans ce texte. Essaie une ligne par réplique / mot.",
   edAudioUpload: "Audio original de cette section (lien seulement)",
-  edAudioUrl: "Lien audio (URL)",
-  edAudioUrlPh: "https://…/lecon.mp3",
+  edAudioUrl: "Lien audio (lien partagé Google Drive ou URL)",
+  edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "Retirer l'audio",
   edAudioBadUrl: "Ce lien audio ne ressemble pas à une URL valide (https://…).",
   themeLight: "Thème : clair", themeDark: "Thème : sombre", themeMasculine: "Thème : masculin sobre", themeMasculineLight: "Thème : masculin sobre clair",
@@ -1659,8 +1763,8 @@ Object.assign(I18N.zh, {
   smartFailed: "智能分析暫時用唔到——已改用簡單本地分析，請仔細檢查。",
   smartNothing: "認唔到呢段文字入面嘅內容。試吓一句／一個詞一行。",
   edAudioUpload: "呢個部分嘅原聲錄音（只限連結）",
-  edAudioUrl: "音頻連結（URL）",
-  edAudioUrlPh: "https://…/lesson.mp3",
+  edAudioUrl: "音頻連結（Google Drive 分享連結或 URL）",
+  edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "移除音頻",
   edAudioBadUrl: "呢個音頻連結唔似有效 URL（https://…）。",
   themeLight: "主題：淺色", themeDark: "主題：深色", themeMasculine: "主題：沉穩男士", themeMasculineLight: "主題：沉穩男士淺色",
@@ -1892,7 +1996,13 @@ function remapAudioRefs(){
   LESSONS.forEach(function(L){ L.b.forEach(function(b){
     if(b[0]==="s"&&b[2]){
       /* Uploaded original audio (blob URL) stays as it is. */
-      if(/^(https?:)?\/\//.test(b[2])||String(b[2]).charAt(0)==="/") return;
+      if(/^(https?:)?\/\//.test(b[2])||String(b[2]).charAt(0)==="/"){
+        /* Google Drive shared links (…/file/d/<id>/view) are not
+           playable as-is: derive the direct download URL the
+           audio player can stream (Lam, 2027-01-01). */
+        if(isGoogleDriveUrl(b[2])){ b[3]=audioUrlLabel(b[2]); b[2]=playableAudioUrl(b[2]); }
+        return;
+      }
       var f=String(b[2]).split("/").pop();
       if(AUDIO[f]){ b[3]=f; b[2]=AUDIO[f]; }
       else if(b[3]&&AUDIO[b[3]]) b[2]=AUDIO[b[3]];
@@ -2437,7 +2547,8 @@ function lyricsLabels(){
     lyricsLoading:t("lyricsLoading"),
     lyricsLoadFailed:t("lyricsLoadFailed"),
     lyricsPreparing:t("lyricsPreparing"), retry:t("retryBtn"),
-    showJyut:t("showJyut"), showTrans:t("showTrans"),
+    showJyut:t("showJyut"), showChars:t("showLyricsChars"),
+    copyLyrics:t("lyricsCopy"), showTrans:t("showTrans"),
     lyricsVocab:t("lyricsVocab"), teacherNote:t("teacherNote"),
     lowConfidence:t("lyricsLowConfidence"),
     confidence:function(n){ return t("lyricsConfidence",{n:n}); },
@@ -3385,6 +3496,67 @@ function buildEntries(){
       });
     });
   });
+  /* Teacher's additions + regional vocabulary join the Vocabulary
+     tab (Lam, 2027-01-01): a word/expression is added only when
+     its Hong Kong traditional form is not already present
+     (deduplication on that form); when it is present, it gains
+     the lesson link and the "Typical of Hong Kong" / "Typical of
+     Guangdong" theme instead of a duplicate card. Jyutping and
+     CEFR level then follow the same pipeline as every other word
+     (cefrLevel + theme image + search index below), and quick
+     admin edits/hiding apply through the override identity. */
+  (function(){
+    var candidates=[];
+    Object.keys(TEACHER_NOTES).forEach(function(key){
+      var li=+key;
+      if(!visibleLesson(li)) return;
+      (TEACHER_NOTES[li].vocab||[]).forEach(function(v){
+        candidates.push({chars:v[0],jyut:v[1]||"",meaning:v[2]||"",
+          cats:[],lessons:[li]});
+      });
+    });
+    var regionLessons={};
+    Object.keys(LESSON_REGION_LINKS).forEach(function(key){
+      var li=+key;
+      if(!visibleLesson(li)) return;
+      (LESSON_REGION_LINKS[li].words||[]).forEach(function(chars){
+        (regionLessons[chars]=regionLessons[chars]||[]).push(li);
+      });
+    });
+    REGION_VOCAB.forEach(function(v){
+      candidates.push({chars:v.chars,jyut:v.jyut,meaning:v.meaning,
+        cats:regionThemeCats(v.region),
+        lessons:regionLessons[v.chars]||[]});
+      if(v.counterpart){
+        candidates.push({chars:v.counterpart[0],jyut:v.counterpart[1],
+          meaning:v.meaning,cats:regionThemeCats(v.counterpart[2]),
+          lessons:regionLessons[v.chars]||[]});
+      }
+    });
+    var byIdentity={};
+    ENTRIES.forEach(function(e){
+      var id=vocabIdentity(e.chars);
+      if(id&&!byIdentity[id]) byIdentity[id]=e;
+    });
+    var plan=planVocabMerge(Object.keys(byIdentity),candidates);
+    plan.added.forEach(function(cand){
+      var entry={chars:cand.chars,jyut:cand.jyut,
+        trads:cand.meaning?[cand.meaning]:[],cats:cand.cats.slice(),
+        lessons:cand.lessons.slice(),occ:1};
+      ENTRIES.push(entry);
+      byIdentity[vocabIdentity(entry.chars)]=entry;
+    });
+    plan.enrich.forEach(function(en){
+      var entry=byIdentity[en.identity];
+      if(!entry) return;
+      en.cats.forEach(function(c){
+        if(entry.cats.indexOf(c)<0) entry.cats.push(c);
+      });
+      en.lessons.forEach(function(li){
+        if(entry.lessons.indexOf(li)<0) entry.lessons.push(li);
+      });
+    });
+  })();
   /* Quick vocabulary edits (admin): the override replaces the word
      everywhere; the original identity is kept so the admin editor can
      edit again or restore it. Hidden words leave ENTRIES but stay in
@@ -3528,10 +3700,12 @@ function showView(v){
      visit only, not at load — the lessons home stays the only
      always-rendered interface. */
   if(v==="vocab"&&!renderedViews.vocab){ renderedViews.vocab=true; renderVocabShell(); }
+  if(v==="grammar"&&!renderedViews.grammar){ renderedViews.grammar=true; renderGrammarShell(); }
+  if(v==="culture"&&!renderedViews.culture){ renderedViews.culture=true; renderCultureShell(); }
   if(v==="games"&&!renderedViews.games){ renderedViews.games=true; renderGamesShell(); }
   if(v==="music"&&!renderedViews.music){ renderedViews.music=true; renderMusic(); }
   if(v==="tools"&&!renderedViews.tools){ renderedViews.tools=true; renderTools(); }
-  ["lessons","lesson","vocab","games","music","tools","myspace","admin"].forEach(function(x){
+  ["lessons","lesson","vocab","grammar","culture","games","music","tools","myspace","admin"].forEach(function(x){
     var el=$("view-"+x); if(el) el.hidden = x!==v;
   });
   document.querySelectorAll("#mainnav button").forEach(function(b){
@@ -3567,11 +3741,11 @@ function renderSignOutTop(){
   }
 }
 function renderNav(){
-  var navIcons={lessons:"book",vocab:"languages",games:"flower",music:"music",tools:"tools",myspace:"heart",admin:"pen"};
+  var navIcons={lessons:"book",vocab:"languages",grammar:"pen",culture:"flower",games:"flower",music:"music",tools:"tools",myspace:"heart",admin:"pen"};
   /* The Admin tab only appears for a signed-in account with admin
      rights (super-admin with changed password, or promoted
      profile) — never for guests, learners or the owner alone. */
-  var views=["lessons","vocab","games","music","tools","myspace"];
+  var views=["lessons","vocab","grammar","culture","games","music","tools","myspace"];
   if(isAdmin) views.push("admin");
   $("mainnav").innerHTML=views.map(function(v){
     var label = t(v);
@@ -3584,13 +3758,9 @@ function renderNav(){
       +glyph+"<span>"+esc(label)+"</span></button>";
   }).join("");
   document.querySelectorAll("#mainnav button").forEach(function(b){
-    if(b.dataset.view==="music"){
-      /* Start loading the YouTube player as soon as the Music tab
-         is touched/focused, so Play is ready (and counts as a user
-         gesture) instead of hitting "autoplay blocked" later. */
-      b.addEventListener("pointerdown",preloadMusicPlayer);
-      b.addEventListener("focus",preloadMusicPlayer);
-    }
+    /* Music (Lam, 2027-01-01): opening the tab must not launch
+       the playlist — no preload on touch/focus, the player is
+       only created from an explicit Play / track choice. */
     b.addEventListener("click",function(){
       stopPlayback();
       /* Pick up admin changes on navigation too, not only on the
@@ -4101,7 +4271,7 @@ function renderHome(){
 
 /* ================= Lesson view ================= */
 var currentLesson=-1;
-var lessonPrefs=Object.assign({speed:1,speedV2:false,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1}, initial.lessonPrefs||{});
+var lessonPrefs=Object.assign({speed:1,speedV2:false,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1}, initial.lessonPrefs||{});
 /* Same for the theme: remembered on this device for first paint. */
 {
   try{
@@ -4196,17 +4366,26 @@ function openLesson(i,keepScroll){
     +'<p class="audiohint" id="lesson-hint">'+esc(t(lessonHasAudio(i)?"tapLineOriginal":"tapLine"))+"</p>"
     +"";
 
+  var noteKeep=lessonNoteKeepSet(i);
   var secIdx=-1, pendingHeading=null;
-  L.b.forEach(function(b){
+  L.b.forEach(function(b,bi){
     if(b[0]==="h"){
-      if(/grammar|note|comment|pronunciation|affirmation/i.test(b[1]) && b[1].length<90){
+      var nextBlock=L.b[bi+1];
+      if(nextBlock&&nextBlock[0]==="n"&&noteKeep&&!noteKeep["orig:"+(bi+1)]){
+        /* This note already appeared earlier in the same book:
+           skip its heading too, no empty framed section. */
+        pendingHeading="suppressed-note";
+      } else if(/grammar|note|comment|pronunciation|affirmation/i.test(b[1]) && b[1].length<90){
         html+='<div class="note-sec"><h3>'+esc(headingLabel(b[1]))+"</h3>";
         pendingHeading="note";
       } else {
         pendingHeading=b[1];
       }
     } else if(b[0]==="n"){
-      if(pendingHeading==="note"){
+      if(pendingHeading==="suppressed-note"
+        ||(noteKeep&&!noteKeep["orig:"+bi])){
+        pendingHeading=null;
+      } else if(pendingHeading==="note"){
         html+=b[1].map(function(x){return '<p data-tr="'+esc(x)+'">'+esc(x)+"</p>"}).join("")+"</div>";
         pendingHeading=null;
       } else {
@@ -4232,7 +4411,8 @@ function openLesson(i,keepScroll){
         if(timing&&timing.mismatch){
           html+='<p class="audiohint mismatch">'+icon("sparkles")+esc(t("originalMismatch"))+"</p>";
         } else {
-          html+='<audio class="audiobar" controls playsinline preload="auto" src="'+esc(b[2])+'" data-audio-sec="'+secIdx+'" aria-label="'+esc(t("originalRec"))+'"></audio>'
+          html+='<audio class="audiobar" controls playsinline preload="auto" src="'+esc(playableAudioUrl(b[2]))+'" data-audio-sec="'+secIdx+'" aria-label="'+esc(t("originalRec"))+'"></audio>'
+            +'<p class="audiohint audio-error" data-audio-error="'+secIdx+'" hidden>'+esc(t("audioDriveFailed"))+"</p>"
             +'<p class="audiohint original-hint">'+icon("headphones")+esc(t("originalRec"))
             +" · "+esc(t("tapOriginalLine"))+" · ▶ "+esc(t("playGeneratedLine"))+"</p>";
         }
@@ -4300,16 +4480,20 @@ function openLesson(i,keepScroll){
             +'" title="'+esc(t("playGeneratedLine"))+'" aria-label="'+esc(t("listenGenerated"))+" "+esc(v[0])
             +'">'+icon("sparkles")+"</button></span></div>";
         }).join("")+"</div>"
-      +'<h4 class="teacher-sub">'+esc(t("teacherGrammar"))+"</h4>"
-      +'<p class="teacher-p" data-tr="'+esc(tn.grammar)+'">'+esc(tn.grammar)+"</p>"
-      +'<h4 class="teacher-sub">'+esc(t("teacherCulture"))+"</h4>"
-      +'<p class="teacher-p" data-tr="'+esc(tn.culture)+'">'+esc(tn.culture)+"</p>"
-      +regionTeacherHTML(i)
+      +(!noteKeep||noteKeep["teacher-grammar"]
+        ? '<h4 class="teacher-sub">'+esc(t("teacherGrammar"))+"</h4>"
+          +'<p class="teacher-p" data-tr="'+esc(tn.grammar)+'">'+esc(tn.grammar)+"</p>"
+        : "")
+      +(!noteKeep||noteKeep["teacher-culture"]
+        ? '<h4 class="teacher-sub">'+esc(t("teacherCulture"))+"</h4>"
+          +'<p class="teacher-p" data-tr="'+esc(tn.culture)+'">'+esc(tn.culture)+"</p>"
+        : "")
+      +regionTeacherHTML(i,noteKeep)
       +"</section>";
   } else if(moduleSettings.teacherRegion.enabled){
     html+='<section class="teacher-sec"><div class="sec-head"><h3>'+icon("pen")
       +esc(t("teacherAdditions"))+"</h3></div>"
-      +regionTeacherHTML(i)+"</section>";
+      +regionTeacherHTML(i,noteKeep)+"</section>";
   }
 
   var vis=visibleLessons(), pos=vis.indexOf(i);
@@ -4420,6 +4604,13 @@ function openLesson(i,keepScroll){
       startSyncLoop(a);
       syncAudioHighlight(a);
     });
+    a.addEventListener("error",function(){
+      /* Clean fallback when the original file cannot load (e.g.
+         a Google Drive file that is not shared publicly): say so
+         once, the generated-voice buttons keep working. */
+      var hint=document.querySelector('[data-audio-error="'+a.dataset.audioSec+'"]');
+      if(hint) hint.hidden=false;
+    },true);
     a.addEventListener("timeupdate",function(){ syncAudioHighlight(a); });
     a.addEventListener("seeked",function(){ syncAudioHighlight(a); });
     a.addEventListener("pause",function(){
@@ -5239,6 +5430,257 @@ function renderVocab(){
     renderFlash();
   }
   renderListsPanel();
+}
+
+/* ================= Grammar & Culture tabs =================
+   Lam, 2027-01-01: a Grammar tab regrouping every Grammar focus
+   (searchable, sortable, filterable by CEFR level) and a Culture
+   tab regrouping the culture notes (searchable by theme and
+   sub-theme). Same design language as Vocabulary: search bar,
+   filter selects, count, cards; no explanatory blocks. English
+   source text goes through data-tr like the lesson notes. */
+var grammarState={q:"",cefr:"",book:"",sort:"lesson"};
+var cultureState={q:"",theme:"",subTheme:"",sort:"lesson"};
+function grammarItems(){
+  var items=[],seen={};
+  visibleLessons().forEach(function(i){
+    var meta=DATA.lessons[i],L=LESSONS[i];
+    var base={lesson:i,book:meta.book,cefr:cefrForLesson(i),
+      searchText:lessonShort(i)+" "+bookTitle(meta.book)+" "+L.t+" "+L.e};
+    var tn=TEACHER_NOTES[i];
+    if(tn&&tn.grammar){
+      items.push(Object.assign({},base,{
+        id:"g-teacher-"+i,title:L.t,text:tn.grammar,theme:"",subTheme:"",
+        order:i*10}));
+      seen[tn.grammar]=1;
+    }
+    /* Original lesson grammar/note blocks, deduplicated against
+       the teacher focus and each other. */
+    var heading="";
+    (L.b||[]).forEach(function(b,bi){
+      if(b[0]==="h") heading=b[1]||"";
+      else if(b[0]==="n"){
+        var text=(b[1]||[]).join(" ");
+        if(text&&!seen[text]
+          &&/grammar|note|comment|pronunciation|affirmation/i.test(heading)){
+          seen[text]=1;
+          items.push(Object.assign({},base,{
+            id:"g-lesson-"+i+"-"+bi,title:heading||L.t,text:text,
+            theme:"",subTheme:"",order:i*10+1+bi/100}));
+        }
+        heading="";
+      }
+    });
+  });
+  return items;
+}
+function cultureItems(){
+  var items=[],seen={};
+  function push(item){
+    var key=(item.title+" "+item.text).toLowerCase().replace(/\s+/g," ");
+    if(seen[key]) return;
+    seen[key]=1; items.push(item);
+  }
+  visibleLessons().forEach(function(i){
+    var meta=DATA.lessons[i],L=LESSONS[i],tn=TEACHER_NOTES[i];
+    if(!tn||!tn.culture) return;
+    var link=LESSON_REGION_LINKS[i];
+    push({id:"c-lesson-"+i,title:L.t,text:tn.culture,
+      searchText:lessonShort(i)+" "+bookTitle(meta.book)+" "+L.t+" "+L.e
+        +" "+(link?link.theme:""),
+      lesson:i,book:meta.book,cefr:"",theme:"lesson",
+      subTheme:link?link.theme:"",order:i*10});
+  });
+  REGION_CULTURE.forEach(function(c,ci){
+    push({id:"c-region-"+ci,title:c.title,text:c.text,
+      searchText:c.title+" "+regionLabel(c.region),
+      lesson:-1,book:-1,cefr:"",theme:c.region,subTheme:"",
+      order:10000+ci});
+  });
+  (culturalNotes||[]).forEach(function(n,ni){
+    var lesson=typeof n.lesson==="number"?n.lesson:-1;
+    push({id:"c-admin-"+(n.id||ni),title:n.title||t("culturalNotesTitle"),
+      text:n.text||"",admin:true,
+      searchText:(n.title||"")+" "+regionLabel(n.region)
+        +(lesson>-1&&LESSONS[lesson]?" "+LESSONS[lesson].t+" "+lessonShort(lesson):""),
+      lesson:lesson,book:lesson>-1&&DATA.lessons[lesson]?DATA.lessons[lesson].book:-1,
+      cefr:"",theme:n.region||"both",
+      subTheme:lesson>-1&&LESSON_REGION_LINKS[lesson]
+        ?LESSON_REGION_LINKS[lesson].theme:"",
+      order:20000+ni});
+  });
+  return items;
+}
+function studyCardHTML(item,kind){
+  var badges="";
+  if(item.cefr) badges+='<span class="tag cefr cefr-'+item.cefr.toLowerCase()
+    +'" title="'+esc(t("cefrOf",{x:item.cefr}))+'">'+esc(item.cefr)+"</span>";
+  if(kind==="culture"&&item.theme)
+    badges+='<span class="tag theme-tag">'+esc(item.theme==="lesson"
+      ?t("cultureSourceLesson"):regionLabel(item.theme))+"</span>";
+  if(item.subTheme)
+    badges+='<span class="tag" data-tr="'+esc(item.subTheme)+'">'
+      +esc(item.subTheme)+"</span>";
+  var source=item.lesson>-1&&LESSONS[item.lesson]
+    ? '<p class="study-source">'+esc(lessonShort(item.lesson))+" · "
+      +esc(LESSONS[item.lesson].t)+"</p>" : "";
+  var titleTr=item.admin?"":' data-tr="'+esc(item.title)+'"';
+  var textTr=item.admin?"":' data-tr="'+esc(item.text)+'"';
+  return '<article class="card study-card"><div class="study-card-body">'
+    +(badges?'<div class="tags">'+badges+"</div>":"")
+    +'<h3 class="study-title"'+titleTr+">"+esc(item.title)+"</h3>"
+    +'<p class="study-text"'+textTr+">"+esc(item.text)+"</p>"
+    +source
+    +(item.lesson>-1
+      ? '<button type="button" class="toolbtn study-open" data-open-lesson="'
+        +item.lesson+'">'+icon("book")+esc(t("openLessonBtn"))+"</button>"
+      : "")
+    +"</div></article>";
+}
+function bindStudyList(containerId,kind){
+  var box=$(containerId); if(!box) return;
+  box.querySelectorAll("[data-open-lesson]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      openLesson(+btn.dataset.openLesson);
+    });
+  });
+}
+function studySearchHTML(id,placeholder,value){
+  return '<div class="searchbar"><div class="searchbox">'
+    +'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>'
+    +'<input id="'+id+'" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'
+    +esc(placeholder)+'" aria-label="'+esc(placeholder)+'" value="'+esc(value)+'">'
+    +"</div></div>";
+}
+function bindStudySearch(id,state,render){
+  var input=$(id); if(!input) return;
+  var timer=null,composing=false;
+  var apply=function(){ state.q=input.value; render(); };
+  input.addEventListener("compositionstart",function(){ composing=true; });
+  input.addEventListener("compositionend",function(){
+    composing=false; apply();
+  });
+  input.addEventListener("input",function(){
+    if(composing) return;
+    if(timer) clearTimeout(timer);
+    timer=setTimeout(apply,140);
+  });
+}
+function renderGrammarShell(){
+  var items=grammarItems();
+  var cefrCounts={}; items.forEach(function(it){
+    cefrCounts[it.cefr]=(cefrCounts[it.cefr]||0)+1;
+  });
+  $("view-grammar").innerHTML='<div class="wrap"><section class="block" style="margin-top:26px">'
+    +'<div class="games-hero vocab-hero"><div class="games-hero-txt"><h2>'
+    +esc(t("grammarTitle"))+"</h2></div></div>"
+    +studySearchHTML("grammar-q",t("grammarSearchPh"),grammarState.q)
+    +'<div class="filters">'
+    +'<div><label for="grammar-cefr">'+esc(t("cefrLevel"))+'</label>'
+    +'<select id="grammar-cefr"><option value="">'+esc(t("allCefr"))+"</option>"
+    +CEFR_LEVELS.filter(function(l){return cefrCounts[l]}).map(function(l){
+        return '<option value="'+l+'"'+(grammarState.cefr===l?" selected":"")
+          +">"+l+" ("+cefrCounts[l]+")</option>";
+      }).join("")+"</select></div>"
+    +'<div><label for="grammar-book">'+esc(t("book"))+'</label>'
+    +'<select id="grammar-book"><option value="">'+esc(t("allBooks"))+"</option>"
+    +bookSlots().map(function(b){
+        return '<option value="'+b+'"'+(grammarState.book===String(b)?" selected":"")
+          +">"+esc(bookTitle(b))+"</option>";
+      }).join("")+"</select></div>"
+    +'<div><label for="grammar-sort">'+esc(t("sort"))+'</label>'
+    +'<select id="grammar-sort">'
+    +[["lesson","sortLesson"],["cefr-asc","sortCefrAsc"],
+      ["cefr-desc","sortCefrDesc"],["title","sortTitle"]].map(function(p){
+        return '<option value="'+p[0]+'"'+(grammarState.sort===p[0]?" selected":"")
+          +">"+esc(t(p[1]))+"</option>";
+      }).join("")+"</select></div></div>"
+    +'<div class="toolbar"><div class="count"><span id="grammar-count">—</span></div></div>'
+    +'<div id="grammar-results" class="study-grid" aria-live="polite"></div>'
+    +"</section></div>";
+  bindStudySearch("grammar-q",grammarState,renderGrammarList);
+  [["grammar-cefr","cefr"],["grammar-book","book"],["grammar-sort","sort"]]
+    .forEach(function(pair){
+      $(pair[0]).addEventListener("change",function(){
+        grammarState[pair[1]]=this.value; renderGrammarList();
+      });
+    });
+  renderGrammarList();
+}
+function renderGrammarList(){
+  var box=$("grammar-results"); if(!box) return;
+  var items=filterStudyNotes(grammarItems(),{
+    query:grammarState.q,cefr:grammarState.cefr,
+    book:grammarState.book===""?-1:+grammarState.book,
+    sort:grammarState.sort});
+  var count=$("grammar-count");
+  if(count) count.textContent=fmt(items.length)+" "
+    +(items.length===1?t("result"):t("results"));
+  box.innerHTML=items.length
+    ? items.map(function(it){ return studyCardHTML(it,"grammar"); }).join("")
+    : '<p class="sub">'+esc(t("noGrammarMatch"))+"</p>";
+  bindStudyList("grammar-results","grammar");
+  ensureTranslations();
+}
+function renderCultureShell(){
+  var items=cultureItems();
+  var subThemes=[];
+  items.forEach(function(it){
+    if(it.subTheme&&subThemes.indexOf(it.subTheme)<0) subThemes.push(it.subTheme);
+  });
+  subThemes.sort();
+  $("view-culture").innerHTML='<div class="wrap"><section class="block" style="margin-top:26px">'
+    +'<div class="games-hero vocab-hero"><div class="games-hero-txt"><h2>'
+    +esc(t("cultureTitle"))+"</h2></div></div>"
+    +studySearchHTML("culture-q",t("cultureSearchPh"),cultureState.q)
+    +'<div class="filters">'
+    +'<div><label for="culture-theme">'+esc(t("themeFilter"))+'</label>'
+    +'<select id="culture-theme"><option value="">'+esc(t("allSources"))+"</option>"
+    +[["lesson",t("cultureSourceLesson")],["hk",regionLabel("hk")],
+      ["canton",regionLabel("canton")],["both",regionLabel("both")]]
+      .map(function(p){
+        return '<option value="'+p[0]+'"'+(cultureState.theme===p[0]?" selected":"")
+          +">"+esc(p[1])+"</option>";
+      }).join("")+"</select></div>"
+    +'<div><label for="culture-subtheme">'+esc(t("subTheme"))+'</label>'
+    +'<select id="culture-subtheme"><option value="">'+esc(t("allSubThemes"))+"</option>"
+    +subThemes.map(function(st){
+        return '<option value="'+esc(st)+'"'
+          +(cultureState.subTheme===st?" selected":"")
+          +' data-tr="'+esc(st)+'">'+esc(st)+"</option>";
+      }).join("")+"</select></div>"
+    +'<div><label for="culture-sort">'+esc(t("sort"))+'</label>'
+    +'<select id="culture-sort">'
+    +[["lesson","sortLesson"],["theme","sortTheme"],["title","sortTitle"]]
+      .map(function(p){
+        return '<option value="'+p[0]+'"'+(cultureState.sort===p[0]?" selected":"")
+          +">"+esc(t(p[1]))+"</option>";
+      }).join("")+"</select></div></div>"
+    +'<div class="toolbar"><div class="count"><span id="culture-count">—</span></div></div>'
+    +'<div id="culture-results" class="study-grid" aria-live="polite"></div>'
+    +"</section></div>";
+  bindStudySearch("culture-q",cultureState,renderCultureList);
+  [["culture-theme","theme"],["culture-subtheme","subTheme"],
+   ["culture-sort","sort"]].forEach(function(pair){
+      $(pair[0]).addEventListener("change",function(){
+        cultureState[pair[1]]=this.value; renderCultureList();
+      });
+    });
+  renderCultureList();
+}
+function renderCultureList(){
+  var box=$("culture-results"); if(!box) return;
+  var items=filterStudyNotes(cultureItems(),{
+    query:cultureState.q,theme:cultureState.theme,
+    subTheme:cultureState.subTheme,sort:cultureState.sort});
+  var count=$("culture-count");
+  if(count) count.textContent=fmt(items.length)+" "
+    +(items.length===1?t("result"):t("results"));
+  box.innerHTML=items.length
+    ? items.map(function(it){ return studyCardHTML(it,"culture"); }).join("")
+    : '<p class="sub">'+esc(t("noCultureMatch"))+"</p>";
+  bindStudyList("culture-results","culture");
+  ensureTranslations();
 }
 
 /* ================= Games ================= */
@@ -7362,17 +7804,15 @@ var musicPlayerReady=false,musicLoadFailed=false,musicPendingPlay=false;
 var musicPendingSkip=0,musicErrorSkips=0;
 var musicStatusKind="",paintMusicStatus=null,retryMusicLoad=null;
 var musicLastGestureAt=0,musicBlockedRetries=0,retryMusicPlay=null;
-var musicPreloadStarted=false;
-function preloadMusicPlayer(){
-  if(renderedViews.music||musicPreloadStarted) return;
-  try{
-    if(navigator.connection&&navigator.connection.saveData) return;
-  }catch(e){}
-  musicPreloadStarted=true;
-  renderedViews.music=true;
-  try{ renderMusic(); }
-  catch(e){ renderedViews.music=false; musicPreloadStarted=false; }
-}
+/* Music never starts on its own (Lam, 2027-01-01): no preload on
+   first tap/key, no preload when the Music tab is touched, no
+   resume on the first tap after reopening. The YouTube iframe/API
+   is created only from an explicit action — Play, choosing a
+   track, previous/next, retry or "show player" — and a playing
+   state reported without such an explicit start is paused again
+   immediately (shouldPauseSpontaneousPlay). */
+var musicExplicitStart=false;
+try{ window.localStorage.removeItem("cantonese-music-want"); }catch(e){}
 function setMusicStatus(kind){
   musicStatusKind=kind||"";
   if(paintMusicStatus) paintMusicStatus();
@@ -7425,7 +7865,8 @@ function primeMusicPlayback(){
   updateMediaSession();
 }
 function showMusicFallback(){
-  var host=document.getElementById("music-yt-host");
+  musicExplicitStart=true;
+  var host=ensureMusicHost();
   if(host) host.classList.add("music-fallback");
 }
 function hideMusicFallback(){
@@ -7523,7 +7964,7 @@ function ensureMusicHost(){
       +icon("x")+"</button>"
       +'<iframe id="music-yt" title="YouTube"'
       +' src="https://www.youtube-nocookie.com/embed/videoseries?list='
-      +MUSIC_PLAYLIST_ID+'&enablejsapi=1&playsinline=1&rel=0'+origin+'"'
+      +MUSIC_PLAYLIST_ID+'&enablejsapi=1&playsinline=1&rel=0&autoplay=0'+origin+'"'
       +' allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"'
       +' allowfullscreen webkitallowfullscreen mozallowfullscreen'
       +' referrerpolicy="strict-origin-when-cross-origin"></iframe>';
@@ -7561,24 +8002,27 @@ function registerMediaSessionHandlers(){
       catch(e){}
     };
     setHandler("play",function(){
+      musicExplicitStart=true;
       musicState.wantPlaying=true;
       if(musicPlayer&&musicPlayer.playVideo) musicPlayer.playVideo();
       else musicPendingPlay=true;
       syncMusicKeepalive(); updateMediaSession();
     });
     setHandler("pause",function(){
-      musicState.wantPlaying=false; musicState.playing=false;
+      musicState.wantPlaying=false; musicExplicitStart=false; musicState.playing=false;
       musicPendingPlay=false;
       syncMusicKeepalive();
       if(musicPlayer&&musicPlayer.pauseVideo) musicPlayer.pauseVideo();
       updateMediaSession();
     });
     setHandler("nexttrack",function(){
+      musicExplicitStart=true;
       musicState.wantPlaying=true;
       if(musicPlayer&&musicPlayer.nextVideo) musicPlayer.nextVideo();
       updateMediaSession();
     });
     setHandler("previoustrack",function(){
+      musicExplicitStart=true;
       musicState.wantPlaying=true;
       if(musicPlayer&&musicPlayer.previousVideo) musicPlayer.previousVideo();
       updateMediaSession();
@@ -7652,10 +8096,16 @@ function updateMediaSession(){
   }catch(e){}
   syncMediaPosition();
 }
-/* Silent keepalive loop (see background-play note above): one
-   second of generated silence, looped. Samples are silent, so
-   nothing is heard; the element is excluded from remote playback
-   so it never hijacks an AirPlay / Cast route from the music. */
+/* Keepalive loop (see background-play note above): one second of
+   generated audio, looped. The signal is deliberately not pure
+   digital silence — some browsers/OSes ignore an all-zero stream
+   as "no audio" and suspend the page on lock/app switch — but its
+   amplitude (24/32768, volume 0.01) is far below audibility. The
+   element is excluded from remote playback so it never hijacks
+   an AirPlay / Cast route from the music. Honest limit: this
+   strengthens background playback, it cannot guarantee it; the
+   sound itself comes from YouTube's cross-origin iframe, which
+   some browsers/OSes pause on lock no matter what a page does. */
 var musicKeepalive=null;
 function ensureMusicKeepalive(){
   if(musicKeepalive) return musicKeepalive;
@@ -7671,11 +8121,21 @@ function ensureMusicKeepalive(){
     view.setUint32(24,rate,true); view.setUint32(28,rate*2,true);
     view.setUint16(32,2,true); view.setUint16(34,16,true);
     writeStr(36,"data"); view.setUint32(40,frames*2,true);
+    for(var i=0;i<frames;i++)
+      view.setInt16(44+i*2,Math.round(24*Math.sin(2*Math.PI*440*i/rate)),true);
     var url=URL.createObjectURL(new Blob([buf],{type:"audio/wav"}));
     var audio=new Audio(url);
     audio.loop=true; audio.preload="auto"; audio.volume=0.01;
     audio.setAttribute("playsinline","");
     try{ audio.disableRemotePlayback=true; }catch(e){}
+    /* If the system stops the keepalive while music is wanted,
+       restart it (background-play reinforcement). */
+    var restartKeepalive=function(){
+      if(musicState.wantPlaying||musicState.playing) syncMusicKeepalive();
+    };
+    audio.addEventListener("ended",restartKeepalive);
+    audio.addEventListener("error",restartKeepalive);
+    audio.addEventListener("pause",restartKeepalive);
     musicKeepalive=audio;
   }catch(e){ musicKeepalive=null; }
   return musicKeepalive;
@@ -7719,8 +8179,9 @@ function fmtMusicTime(sec){
 function renderMusic(){
   var el=$("view-music"); if(!el) return;
   /* Never destroy the player here: it lives in the body-level host
-     and keeps playing across navigation and re-renders. */
-  ensureMusicHost();
+     and keeps playing across navigation and re-renders. And never
+     create it here either: opening Music shows the playlist only;
+     the player appears from an explicit Play / track choice. */
   el.innerHTML='<div class="wrap"><section class="block" style="margin-top:26px">'
     +'<div class="music-bar" id="music-bar" role="region" aria-label="'+esc(t("musicTitle"))+'">'
     +'<button type="button" class="music-btn" id="music-prev" aria-label="'+esc(t("musicPrev"))+'">'+icon("prev")+"</button>"
@@ -7806,6 +8267,7 @@ function renderMusic(){
     });
     var rb=$("music-retry-player");
     if(rb) rb.addEventListener("click",function(){
+      musicExplicitStart=true;
       if(retryMusicLoad) retryMusicLoad();
     });
     var sb=$("music-show-player");
@@ -7872,6 +8334,7 @@ function renderMusic(){
   var pendingTrackId="";
   function playTrack(videoId){
     primeMusicPlayback();
+    musicExplicitStart=true;
     musicState.wantPlaying=true;
     var known=musicTracks[videoId];
     if(known) setMeta(known.title,known.artist,known.videoId);
@@ -7879,7 +8342,8 @@ function renderMusic(){
       /* Player still loading (or blocked): remember the choice, show
          it is on its way, and retry loading if it had failed. */
       pendingTrackId=videoId; musicPendingPlay=true; paintToggleLoading();
-      if(musicLoadFailed){ showMusicFallback(); if(retryMusicLoad) retryMusicLoad(); }
+      if(retryMusicLoad) retryMusicLoad();
+      if(musicLoadFailed) showMusicFallback();
       else if(!musicPlayerReady){
         setMusicStatus("loading");
         setTimeout(function(){
@@ -7958,11 +8422,14 @@ function renderMusic(){
       if(count) count.textContent="";
       return;
     }
-    var words=normalizeArtist(musicArtistFilter).split(/\s+/).filter(Boolean);
+    var words=normalizeArtist(toHongKongTraditional(musicArtistFilter))
+      .split(/\s+/).filter(Boolean);
     var rows=playlistTracks.map(function(tr,i){ return {tr:tr,i:i}; })
       .filter(function(row){
         if(!words.length) return true;
-        var hay=normalizeArtist(row.tr.artist)+" "+normalizeArtist(row.tr.title);
+        var hay=normalizeArtist(row.tr.artist)+" "+normalizeArtist(row.tr.title)
+          +" "+normalizeArtist(row.tr.artistOrig||"")
+          +" "+normalizeArtist(row.tr.titleOrig||"");
         return words.every(function(w){ return hay.indexOf(w)>=0; });
       });
     if(musicSort==="artist-asc"||musicSort==="artist-desc"){
@@ -8051,12 +8518,21 @@ function renderMusic(){
     var data=musicPlayer.getVideoData()||{};
     var known=musicTracks[data.video_id];
     if(known) setMeta(known.title,known.artist,known.videoId);
-    else if(data.title) setMeta(data.title,(data.author||"").replace(/\s*-\s*Topic$/i,""),data.video_id||"");
+    else if(data.title) setMeta(toHongKongTraditional(data.title),
+      toHongKongTraditional((data.author||"").replace(/\s*-\s*Topic$/i,"")),
+      data.video_id||"");
   }
   function applyPlaylistTracks(tracks){
     playlistTracks=tracks||[];
     musicTracks={};
     playlistTracks.forEach(function(tr){
+      /* Simplified-Chinese titles/artists are shown in their Hong
+         Kong traditional form (Lam, 2027-01-01); originals stay
+         searchable in the filter. */
+      if(tr.titleOrig===undefined) tr.titleOrig=tr.title||"";
+      if(tr.artistOrig===undefined) tr.artistOrig=tr.artist||"";
+      tr.title=toHongKongTraditional(tr.titleOrig);
+      tr.artist=toHongKongTraditional(tr.artistOrig);
       /* Snapshot songs show their lyrics badge immediately; the
          server badge refresh below remains authoritative. */
       if(BUNDLED_LYRICS[tr.videoId]) tr.hasLyrics=true;
@@ -8130,31 +8606,14 @@ function renderMusic(){
     /* Safari may freeze/kill the tab on lock without another tick:
        persist the intent synchronously on the way out. */
     window.addEventListener("pagehide",function(){
-      try{
-        window.localStorage.setItem("cantonese-music-want",
-          musicState.wantPlaying?"1":"0");
-      }catch(e){}
       updateMediaSession();
     });
     window.addEventListener("focus",resumeMusic);
     window.addEventListener("online",resumeMusic);
     /* Page Lifecycle: fired when a frozen background page thaws. */
     document.addEventListener("resume",resumeMusic);
-    /* If the browser killed the tab while locked, the saved intent
-       lets the first tap after reopening restart the music (autoplay
-       rules require that one gesture). */
-    try{
-      if(window.localStorage.getItem("cantonese-music-want")==="1"
-        &&!musicState.wantPlaying){
-        var tapResume=function(){
-          document.removeEventListener("pointerdown",tapResume,true);
-          if(!musicState.wantPlaying){
-            musicState.wantPlaying=true; tryResumeMusic(true);
-          }
-        };
-        document.addEventListener("pointerdown",tapResume,true);
-      }
-    }catch(e){}
+    /* No tap-resume after reopening (Lam, 2027-01-01): music only
+       restarts from an explicit Play / track choice. */
   }
   refreshPlaylistTracks();
   var refreshPlaylistBtn=$("music-refresh-playlist");
@@ -8180,7 +8639,34 @@ function renderMusic(){
   });
   function onState(ev){
     var playing=ev.data===1;
+    if(playing&&shouldPauseSpontaneousPlay({
+      explicitStart:musicExplicitStart,
+      wantPlaying:musicState.wantPlaying,
+      pendingPlay:musicPendingPlay})){
+      /* Playback nobody asked for (autoplay inside the embed):
+         pause it at once, never mark it as wanted. */
+      musicState.playing=false; musicState.wantPlaying=false;
+      if(musicPlayer&&musicPlayer.pauseVideo)
+        try{ musicPlayer.pauseVideo(); }catch(e){}
+      updateMediaSession();
+      return;
+    }
     musicState.playing=playing;
+    if(!playing&&shouldResumeInBackground({
+      explicitStart:musicExplicitStart,
+      wantPlaying:musicState.wantPlaying,
+      playerState:ev.data})){
+      /* System pause (app switch / lock screen) while the user
+         still wants music: escalating resume retries, Media
+         Session and keepalive reasserted. A user pause clears
+         wantPlaying first, so it never triggers this. */
+      [400,1200,2500,5000].forEach(function(ms){
+        setTimeout(function(){
+          syncMusicKeepalive(); updateMediaSession();
+          tryResumeMusic(true);
+        },ms);
+      });
+    }
     if(playing){
       musicState.wantPlaying=true;
       musicPendingPlay=false; musicErrorSkips=0; musicBlockedRetries=0;
@@ -8268,6 +8754,7 @@ function renderMusic(){
   }
   retryMusicPlay=function(){
     primeMusicPlayback();
+    musicExplicitStart=true;
     musicBlockedRetries=0;
     musicState.wantPlaying=true;
     if(musicStatusKind==="blocked") setMusicStatus("");
@@ -8275,9 +8762,9 @@ function renderMusic(){
     if(!musicPlayerReady){
       musicPendingPlay=true;
       paintToggleLoading();
-      showMusicFallback();
-      if(musicLoadFailed&&retryMusicLoad) retryMusicLoad();
-      else if(!musicLoadFailed) setMusicStatus("loading");
+      if(retryMusicLoad) retryMusicLoad();
+      if(musicLoadFailed) showMusicFallback();
+      else setMusicStatus("loading");
       return;
     }
     if(musicPlayer&&musicPlayer.playVideo) musicPlayer.playVideo();
@@ -8355,10 +8842,6 @@ function renderMusic(){
          hence the 4 s spacing inside tryResumeMusic). */
       tryResumeMusic(false);
       syncMusicKeepalive();
-      try{
-        window.localStorage.setItem("cantonese-music-want",
-          musicState.wantPlaying?"1":"0");
-      }catch(e){}
       var cur=musicPlayer.getCurrentTime()||0,dur=musicPlayer.getDuration()||0;
       syncMediaPosition();
       if(document.hidden) return;
@@ -8374,6 +8857,7 @@ function renderMusic(){
     setMusicStatus("loading");
     loadYouTubeApi(createPlayer,function(){
       musicLoadFailed=true;
+      if(musicExplicitStart) ensureMusicHost();
       /* Plain embed player with YouTube's own controls stays one
          tap away (Show player / pressing Play), so the playlist
          still plays in browsers that block the API — without a
@@ -8382,11 +8866,13 @@ function renderMusic(){
       paintToggleLoading();
     });
   };
+  /* Opening Music never creates the player (Lam, 2027-01-01):
+     retryMusicLoad runs only from Play / track / skip / retry. */
   if(musicPlayerReady){ if(musicStatusKind==="loading") setMusicStatus(""); }
   else if(musicLoadFailed) setMusicStatus("failed");
-  else retryMusicLoad();
   if(toggle) toggle.addEventListener("click",function(){
     primeMusicPlayback();
+    musicExplicitStart=true;
     if(!musicPlayerReady){
       /* Pressed before the player finished loading: queue the
          intent (tap again to cancel) instead of doing nothing,
@@ -8398,7 +8884,8 @@ function renderMusic(){
       updateMediaSession();
       paintToggleLoading();
       if(musicPendingPlay){
-        if(musicLoadFailed){ showMusicFallback(); if(retryMusicLoad) retryMusicLoad(); }
+        if(retryMusicLoad) retryMusicLoad();
+        if(musicLoadFailed) showMusicFallback();
         else{
           setMusicStatus("loading");
           if(isAppleWebKitDevice()) showMusicFallback();
@@ -8431,10 +8918,12 @@ function renderMusic(){
   var prev=$("music-prev"),next=$("music-next");
   function skipTrack(dir){
     primeMusicPlayback();
+    musicExplicitStart=true;
     if(!musicPlayerReady){
       musicPendingSkip=dir; musicPendingPlay=true;
       musicState.wantPlaying=true; paintToggleLoading();
-      if(musicLoadFailed){ showMusicFallback(); if(retryMusicLoad) retryMusicLoad(); }
+      if(retryMusicLoad) retryMusicLoad();
+      if(musicLoadFailed) showMusicFallback();
       else setMusicStatus("loading");
       return;
     }
@@ -8571,7 +9060,8 @@ function renderMusic(){
     }
     mountLyricsDisplayModule(box,
       lyricsForVideo===currentVideoId?lyricsData:null,
-      {lyricsJyut:!!lessonPrefs.lyricsJyut,
+      {lyricsChars:lessonPrefs.lyricsChars!==false,
+       lyricsJyut:!!lessonPrefs.lyricsJyut,
        lyricsTrans:!!lessonPrefs.lyricsTrans,
        lyricsVocab:!!lessonPrefs.lyricsVocab,
        lyricsNotes:!!lessonPrefs.lyricsNotes},
@@ -8580,7 +9070,11 @@ function renderMusic(){
          lessonPrefs[key]=!lessonPrefs[key]; persist();
          renderLyricsDisplay();
        },
-       onRetry:function(){ loadSongLyrics(true); }});
+       onRetry:function(){ loadSongLyrics(true); },
+       header:{title:currentTitle,artist:currentArtist},
+       onCopied:function(ok){
+         toast(t(ok?"lyricsCopied":"lyricsCopyFailed"));
+       }});
   }
   function destroyLyricsEditor(){
     if(lyricsEditorHandle){ lyricsEditorHandle.destroy(); }
@@ -8617,11 +9111,13 @@ function renderMusic(){
     lyricsAdminKey=key;
     destroyLyricsEditor();
     if(!isAdmin){
-      box.innerHTML='<div class="lyrics-admin-box">'
-        +(exists?"":'<div class="lyrics-actions">'
+      /* No framed message zone under the lyrics (Lam,
+         2027-01-01): with lyrics, nothing at all; without, just
+         the Bing search action, unframed. */
+      box.innerHTML=exists?""
+        :'<div class="lyrics-actions">'
           +bingLyricsBtn(currentTitle,currentArtist,"btn light")
-          +"</div>")
-        +"</div>";
+          +"</div>";
       return;
     }
     var showForm=exists||lyricsAddOpenFor===currentVideoId;
@@ -8894,16 +9390,74 @@ function lessonRegionCorpus(lessonIndex){
   }
   return parts.join(" ");
 }
-function regionTeacherHTML(lessonIndex){
+/* Note deduplication within a book (Lam, 2027-01-01): a note
+   already present on one lesson must not appear again on another
+   lesson of the same book. Every note-like block a lesson would
+   show — original note blocks, Teacher's grammar/culture,
+   regional word/culture notes and the admin's cultural notes
+   (global ones included) — is listed in render order; the first
+   occurrence in each book (course order) is kept, later repeats
+   in that book are suppressed. The same note may still appear in
+   another book, and the Culture tab lists it once with its
+   source. */
+function lessonNoteItems(lessonIndex){
+  var items=[],L=LESSONS[lessonIndex]||{b:[]},heading="";
+  (L.b||[]).forEach(function(b,bi){
+    if(b[0]==="h") heading=b[1]||"";
+    else if(b[0]==="n"){
+      items.push({id:"orig:"+bi,title:heading,text:(b[1]||[]).join(" ")});
+      heading="";
+    }
+  });
+  var tn=TEACHER_NOTES[lessonIndex];
+  if(tn){
+    if(tn.grammar) items.push({id:"teacher-grammar",title:"Grammar focus",text:tn.grammar});
+    if(tn.culture) items.push({id:"teacher-culture",title:"Culture",text:tn.culture});
+  }
+  if(moduleSettings.teacherRegion.enabled){
+    var linked=regionNotesForLesson(lessonIndex,
+      lessonRegionCorpus(lessonIndex),L.t||"",L.e||"");
+    linked.words.forEach(function(v){
+      items.push({id:"region-word:"+v.chars,title:v.chars,text:v.note});
+    });
+    linked.culture.forEach(function(c){
+      items.push({id:"region-culture:"+c.title,title:c.title,text:c.text});
+    });
+    culturalNotes.forEach(function(n,ni){
+      if(n.lesson===-1||n.lesson===lessonIndex)
+        items.push({id:"admin-note:"+(n.id||ni),title:n.title||"",text:n.text||""});
+    });
+  }
+  return items;
+}
+function lessonNoteKeepSet(lessonIndex){
+  var vis=visibleLessons(),pos=vis.indexOf(lessonIndex);
+  if(pos<0) return null;
+  var lessons=vis.slice(0,pos+1).map(function(li){
+    return {book:DATA.lessons[li].book,notes:lessonNoteItems(li)};
+  });
+  var plans=firstNoteOccurrences(lessons);
+  var keep={},items=lessons[pos].notes;
+  (plans[pos]||[]).forEach(function(idx){ keep[items[idx].id]=1; });
+  return keep;
+}
+function regionTeacherHTML(lessonIndex,noteKeep){
   if(!moduleSettings.teacherRegion.enabled) return "";
   var lessonForTitle=LESSONS[lessonIndex]||{};
   var linked=regionNotesForLesson(lessonIndex,
     lessonRegionCorpus(lessonIndex),
     lessonForTitle.t||"",lessonForTitle.e||"");
-  var adminNotes=culturalNotes.filter(function(n){
-    return n.lesson===-1||n.lesson===lessonIndex;
+  var adminNotes=culturalNotes.filter(function(n,ni){
+    if(!(n.lesson===-1||n.lesson===lessonIndex)) return false;
+    return !noteKeep||noteKeep["admin-note:"+(n.id||ni)];
   });
-  if(!linked.words.length&&!linked.culture.length&&!adminNotes.length)
+  var regionWords=linked.words.filter(function(v){
+    return !noteKeep||noteKeep["region-word:"+v.chars];
+  });
+  var regionCulture=linked.culture.filter(function(c){
+    return !noteKeep||noteKeep["region-culture:"+c.title];
+  });
+  if(!regionWords.length&&!regionCulture.length&&!adminNotes.length)
     return "";
   var typicalKey=function(region){
     return region==="canton"?"regionTypicalCanton"
@@ -8912,10 +9466,10 @@ function regionTeacherHTML(lessonIndex){
   var matchedChars={};
   linked.matched.forEach(function(v){ matchedChars[v.chars]=1; });
   var html="";
-  if(linked.words.length){
+  if(regionWords.length){
     html+='<h4 class="teacher-sub">'+esc(t("teacherRegionVocab"))+"</h4>"
       +'<div class="region-vocab">'
-      +linked.words.map(function(v){
+      +regionWords.map(function(v){
         return '<div class="region-word"><div class="tw-main">'
           +'<span class="tw-chars zh">'+esc(v.chars)+'</span> '
           +'<span class="tw-jyut">'+esc(v.jyut)+"</span> "
@@ -8936,9 +9490,9 @@ function regionTeacherHTML(lessonIndex){
           +"</p></div>";
       }).join("")+"</div>";
   }
-  if(linked.culture.length||adminNotes.length){
+  if(regionCulture.length||adminNotes.length){
     html+='<h4 class="teacher-sub">'+esc(t("teacherRegionCulture"))+"</h4>"
-      +linked.culture.map(function(c){
+      +regionCulture.map(function(c){
         return '<div class="region-culture"><p class="teacher-p"><b>'
           +'<span class="badge region-badge region-'+esc(c.region)+'">'
           +esc(regionLabel(c.region))+'</span> <span data-tr="'+esc(c.title)+'">'
@@ -10610,7 +11164,7 @@ function applySnapshot(state){
   if(!Array.isArray(learning.lists))learning.lists=[];
   vstate.listId="";
   lessonPrefs=Object.assign(
-    {speed:1,speedV2:true,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1},
+    {speed:1,speedV2:true,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1},
     state.lessonPrefs||{});
   lessonPrefs.theme=validTheme(lessonPrefs.theme);
   learner.avatar=typeof lessonPrefs.avatar==="number"?lessonPrefs.avatar:-1;
@@ -11353,6 +11907,15 @@ function bindAccountForms(el){
 function issuedCodeHTML(){
   var issued = adminState.issuedCode;
   if(!issued) return "";
+  if(issued.emailSent||!issued.code){
+    /* Automatic email went out: the code is never displayed in
+       clear in Admin (Lam, 2027-01-01). */
+    return '<div class="edit-form issued-code"><h3>'
+      +esc(t("codeIssuedTitle", {x: issued.username}))+"</h3>"
+      +'<p class="form-note">'+esc(t("codeEmailedNoDisplay"))+"</p>"
+      +'<div class="form-actions"><button class="btn light" type="button" id="issued-close">'
+      +esc(t("closeBtn"))+"</button></div></div>";
+  }
   var emailText = (issued.fromEmail
       ? "From: " + issued.fromEmail + "\n" : "")
     + (issued.profileEmail ? "To: " + issued.profileEmail + "\n" : "")
@@ -11385,19 +11948,47 @@ function loadAdminUsers(){
       html += '<h3 class="admin-sec">'+esc(t("resetRequestsTitle"))+"</h3>"
         +'<div class="admin-list">'
         +requests.map(function(r){
+          /* Automatic-email trace (Lam, 2027-01-01): an emailed
+             code needs no manual action and shows no code; a
+             failed / unconfigured / throttled automatic send is
+             visible here with its reason, manual code as fallback. */
+          var expired=r.codeExpiresAt
+            &&new Date(r.codeExpiresAt).getTime()<Date.now();
+          var statusText;
+          if(expired&&(r.status==="emailed"||r.status==="issued"))
+            statusText=t("resetRequestExpired");
+          else if(r.status==="emailed"||r.emailStatus==="sent")
+            statusText=t("resetRequestEmailed")
+              +(r.emailSentAt?" · "+new Date(r.emailSentAt).toLocaleString():"");
+          else if(r.status==="issued")
+            statusText=t("resetRequestIssued");
+          else if(r.emailStatus==="failed")
+            statusText=t("resetEmailFailed",{x:r.emailError||""});
+          else if(r.emailStatus==="not_configured")
+            statusText=t("resetEmailNotConfigured");
+          else if(r.emailStatus==="no_email")
+            statusText=t("resetEmailNoEmail");
+          else if(r.emailStatus==="throttled")
+            statusText=t("resetEmailThrottled",{x:r.emailError||""});
+          else statusText=t("resetRequestPending");
+          var emailed=!expired&&(r.status==="emailed"||r.emailStatus==="sent");
           return '<div class="admin-row"><span class="admin-row-main"><b>'
             +esc(r.username)+"</b><small>"
-            +esc(r.status === "issued"
-              ? t("resetRequestIssued") : t("resetRequestPending"))
+            +esc(statusText)
             +" · "+esc(new Date(r.requestedAt).toLocaleString())
             +"</small></span>"
-            +'<button class="toolbtn" data-issue-code="'+esc(r.profileId)+'">'
-            +esc(t("issueResetCode"))+"</button>"
-            +'<button class="toolbtn alt" data-dismiss-request="'+esc(r.id)+'">'
-            +esc(t("dismissRequest"))+"</button></div>";
+            +(emailed?""
+              :'<button class="toolbtn" data-issue-code="'+esc(r.profileId)+'">'
+                +esc(t("issueResetCode"))+"</button>"
+                +'<button class="toolbtn alt" data-dismiss-request="'+esc(r.id)+'">'
+                +esc(t("dismissRequest"))+"</button>")
+            +"</div>";
         }).join("")+"</div>";
     }
-    var learnerCount = users.filter(function(u){ return !u.isSuperAdmin; }).length;
+    var learnerCount = users.filter(function(u){
+      return u.id!=="admin";
+    }).length;
+    var actor=currentUser;
     html += '<p class="sub">'
       +esc(t("registeredUsersCount", {x: learnerCount}))+"</p>";
     if(!users.length){
@@ -11424,16 +12015,29 @@ function loadAdminUsers(){
                 ? ' <span class="admin-badge">'+esc(t("admin"))+"</span>" : "")
             +"</b><small>"+esc(meta)+"</small><small>"+esc(stats)
             +"</small></span>"
-            /* Preconfigured super-admin: permanent rights — no
-               grant/revoke, reset-code or delete controls. */
-            +(u.isSuperAdmin ? "" :
-            '<button class="toolbtn" data-toggle-admin="'+esc(u.id)
-            +'" data-is-admin="'+(u.isAdmin ? "1" : "0")+'">'
-            +esc(u.isAdmin ? t("revokeAdmin") : t("grantAdmin"))+"</button>"
+            /* Roles (Lam, 2027-01-01), enforced server-side too:
+               only a super-admin designates learner / admin /
+               super-admin or deletes an account; a plain admin
+               sees badges but no role or delete control. The
+               preconfigured "admin" account is permanent. */
+            +(u.id==="admin" ? "" :
+            (canSetRole(roleOf(actor),actor.id,u,"learner")
+              ? '<label class="role-select">'+esc(t("roleLabel"))
+                +' <select data-role-user="'+esc(u.id)
+                +'" aria-label="'+esc(t("roleLabel")+" — "+u.username)+'">'
+                +[["learner","roleLearner"],["admin","roleAdmin"],
+                  ["superadmin","roleSuperAdmin"]].map(function(p){
+                    return '<option value="'+p[0]+'"'
+                      +(roleOf(u)===p[0]?" selected":"")+">"
+                      +esc(t(p[1]))+"</option>";
+                  }).join("")+"</select></label>"
+              : "")
             +'<button class="toolbtn" data-issue-code="'+esc(u.id)+'">'
             +esc(t("issueResetCode"))+"</button>"
-            +'<button class="toolbtn alt" data-delete-user="'+esc(u.id)+'">'
-            +esc(t("deleteUser"))+"</button>")+"</div>";
+            +(canDeleteAccount(roleOf(actor),u,actor.id)
+              ? '<button class="toolbtn alt" data-delete-user="'+esc(u.id)+'">'
+                +esc(t("deleteUser"))+"</button>"
+              : ""))+"</div>";
         }).join("")+"</div>";
     }
     html += '<form class="edit-form auth-form" id="admin-email-form"><h3>'
@@ -11499,13 +12103,17 @@ function loadAdminUsers(){
   });
 }
 function bindAdminUsers(box){
-  box.querySelectorAll("[data-toggle-admin]").forEach(function(btn){
-    btn.addEventListener("click", function(){
-      btn.disabled = true;
-      services.adminSetProfileAdmin(
-        btn.dataset.toggleAdmin,
-        btn.dataset.isAdmin !== "1",
-      ).then(loadAdminUsers).catch(adminError);
+  box.querySelectorAll("[data-role-user]").forEach(function(sel){
+    sel.addEventListener("change", function(){
+      sel.disabled = true;
+      services.adminSetProfileRole(sel.dataset.roleUser, sel.value)
+        .then(function(){
+          toast(t("roleSaved"));
+          loadAdminUsers();
+        }).catch(function(err){
+          adminError(err);
+          loadAdminUsers();
+        });
     });
   });
   box.querySelectorAll("[data-delete-user]").forEach(function(btn){
@@ -11841,6 +12449,8 @@ function syncAdminChanges(){
       renderNav();
       if(view==="lessons") renderHome();
       else if(view==="vocab"&&!typing) renderVocabShell();
+      else if(view==="grammar"&&!typing) renderGrammarShell();
+      else if(view==="culture"&&!typing) renderCultureShell();
       else if(view==="games"&&!typing) renderGamesShell();
       else if(view==="admin"&&!typing) renderAdmin();
       else if(view==="lesson"&&currentLesson>-1&&!typing)
@@ -11916,7 +12526,7 @@ function syncLessonDraft(){
     var item=adminState.lessonDraft[+input.dataset.edAudioUrl];
     if(!item) return;
     var url=input.value.trim();
-    if(url){ item.audio=url; item.audioFile=url.split(/[?#]/)[0].split("/").pop()||""; }
+    if(url){ item.audio=playableAudioUrl(url); item.audioFile=audioUrlLabel(url); }
     else if(/^https?:\/\//.test(item.audio||"")){ item.audio=""; item.audioFile=""; }
   });
   form.querySelectorAll("[data-ed-item]").forEach(function(input){
@@ -11992,11 +12602,12 @@ function lessonEditorHTML(){
         +'" placeholder="'+esc(t("edAudioUrlPh"))
         +'" maxlength="1000" autocapitalize="none" autocorrect="off" spellcheck="false" '
         +'aria-label="'+esc(t("edAudioUrl"))+'"></label>'
+        +'<span class="sub ed-audio-hint">'+esc(t("edAudioDriveHint"))+'</span>'
         +(item.audio
           ? '<p class="ed-audio">'+esc(t("edAudioKept"))
             +(item.audioFile?" · "+esc(item.audioFile):"")+"</p>"
             +'<audio class="audiobar ed-audio-preview" controls playsinline preload="metadata" src="'
-            +esc(item.audio)+'" aria-label="'+esc(t("edAudioUpload"))+'"></audio>'
+            +esc(playableAudioUrl(item.audio))+'" aria-label="'+esc(t("edAudioUpload"))+'"></audio>'
             +'<button type="button" class="toolbtn alt" data-ed-audio-remove="'+idx+'">'
             +esc(t("edAudioRemove"))+"</button>"
           : "")
@@ -12530,7 +13141,7 @@ function toggleSongPreview(videoId){
   adminState.lyricsPreview=videoId;
   /* Never two songs at once: pause the playlist player. */
   if(musicState.playing&&musicPlayer&&musicPlayer.pauseVideo){
-    musicState.wantPlaying=false;
+    musicState.wantPlaying=false; musicExplicitStart=false;
     try{ musicPlayer.pauseVideo(); }catch(e){}
     updateMediaSession();
   }
@@ -13949,13 +14560,17 @@ function loadAdminLyrics(){
         return null;
       }
       var songs=tracks.map(function(tr){
-        return {videoId:tr.videoId,title:tr.title,artist:tr.artist,
+        return {videoId:tr.videoId,
+          title:toHongKongTraditional(tr.title),
+          artist:toHongKongTraditional(tr.artist),
           entry:effectiveEntry(tr),unknown:loadFailed};
       });
       entries.forEach(function(e){
         if(!tracks.some(function(tr){ return tr.videoId===e.videoId; }))
-          songs.push({videoId:e.videoId,title:e.title||e.videoId,
-            artist:e.artist,entry:e,unknown:false});
+          songs.push({videoId:e.videoId,
+            title:toHongKongTraditional(e.title||e.videoId),
+            artist:toHongKongTraditional(e.artist||""),
+            entry:e,unknown:false});
       });
       if(!songs.length){
         box.innerHTML='<p class="sub">'
@@ -14498,17 +15113,8 @@ safeRender("translations",ensureTranslations);
 if(window.requestIdleCallback)
   window.requestIdleCallback(function(){ ensureOfflineDicts(); },{timeout:8000});
 else setTimeout(function(){ ensureOfflineDicts(); },2500);
-/* First tap/key anywhere: preload the music player in the
-   background so opening Music and pressing Play works first time
-   instead of racing the YouTube API load (autoplay blocked). */
-var musicPreloadArmed=false;
-function armMusicPreload(){
-  if(musicPreloadArmed) return;
-  musicPreloadArmed=true;
-  setTimeout(preloadMusicPlayer,350);
-}
-document.addEventListener("pointerdown",armMusicPreload);
-document.addEventListener("keydown",armMusicPreload);
+/* No music preload on first tap/key (Lam, 2027-01-01): opening
+   the app or the Music tab must not launch the playlist. */
 
 
 }

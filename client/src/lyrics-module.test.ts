@@ -13,6 +13,7 @@ import {
   alignEditorLines,
   bingLyricsButtonHTML,
   bingLyricsUrl,
+  lyricsCopyText,
   lyricsDisplayHTML,
   mergeAnnotationsForSave,
   supJyut,
@@ -35,6 +36,8 @@ const labels: LyricsLabels = {
   lyricsPreparing: "Annotation incomplete.",
   retry: "Retry",
   showJyut: "Jyutping",
+  showChars: "Chinese characters",
+  copyLyrics: "Copy lyrics",
   showTrans: "Translation",
   lyricsVocab: "Vocabulary",
   teacherNote: "Teacher's note",
@@ -72,6 +75,7 @@ const labels: LyricsLabels = {
 };
 
 const prefs = {
+  lyricsChars: true,
   lyricsJyut: true,
   lyricsTrans: true,
   lyricsVocab: true,
@@ -123,6 +127,7 @@ describe("public display: characters, jyutping, translation, note", () => {
       html.indexOf("lyrics-tnote"),
     );
     for (const pref of [
+      "lyricsChars",
       "lyricsJyut",
       "lyricsTrans",
       "lyricsVocab",
@@ -460,5 +465,48 @@ describe("save merge: generated NMT replaces stored rules (2027-01-01)", () => {
     expect(merged.en?.lines[0]?.translation).toContain("silver screen");
     expect(merged.en?.lines[0]?.model).toContain("HY-MT1.5-1.8B-ONNX");
     expect(merged.en?.lines[1]?.translation).toBe("My manual translation");
+  });
+});
+
+describe("characters toggle + copy button (Lam, 2027-01-01)", () => {
+  const data = {
+    exists: true,
+    title: "愛是有限期",
+    artist: "鄧岳章",
+    text: "愛你",
+    lines: [
+      { chars: "愛你", jyut: "ngoi3 nei5", translation: "I love you",
+        note: "literary reading" },
+    ],
+    vocab: [{ chars: "愛", jyut: "ngoi3", meaning: "to love" }],
+  };
+  test("hiding characters hides line and vocab characters only", () => {
+    const html = lyricsDisplayHTML(
+      data, { ...prefs, lyricsChars: false }, labels);
+    expect(html).not.toContain("lyrics-chars");
+    expect(html).not.toContain("愛你");
+    expect(html).toContain("ngoi³ nei⁵");
+    expect(html).toContain("I love you");
+    expect(html).toContain('data-lyrics-pref="lyricsChars"');
+    expect(html).toContain("data-lyrics-copy");
+    expect(html).toContain("Copy lyrics");
+  });
+  test("copy text follows the visible layers", () => {
+    const full = lyricsCopyText(data, prefs);
+    expect(full).toContain("愛是有限期 — 鄧岳章");
+    expect(full).toContain("愛你");
+    expect(full).toContain("ngoi³ nei⁵");
+    expect(full).toContain("I love you");
+    const noChars = lyricsCopyText(
+      data, { ...prefs, lyricsChars: false, lyricsNotes: false });
+    expect(noChars).not.toContain("愛你");
+    expect(noChars).not.toContain("literary reading");
+    expect(noChars).toContain("ngoi³ nei⁵");
+    expect(lyricsCopyText(null, prefs)).toBe("");
+  });
+  test("no framed empty box under public lyrics", () => {
+    expect(legacy).toContain("box.innerHTML=exists?\"\"");
+    expect(legacy).toContain("lyricsChars:lessonPrefs.lyricsChars!==false");
+    expect(legacy).toContain("onCopied:function(ok)");
   });
 });

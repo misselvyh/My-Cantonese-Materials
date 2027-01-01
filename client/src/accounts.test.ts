@@ -62,7 +62,7 @@ describe("user accounts restored", () => {
     for (const name of [
       "adminListProfiles",
       "adminDeleteProfile",
-      "adminSetProfileAdmin",
+      "adminSetProfileRole",
       "adminIssueResetCode",
       "adminSaveEmail",
       "adminDismissResetRequest",
@@ -313,7 +313,7 @@ describe("user accounts restored", () => {
     // grant/revoke/delete controls.
     expect(legacy).toContain("if(isAdmin) views.push(\"admin\");");
     expect(legacy).toContain('if(v==="admin"&&!isAdmin)');
-    expect(legacy).toContain("u.isSuperAdmin ? \"\" :");
+    expect(legacy).toContain('u.id==="admin" ? "" :');
     expect(legacy).toContain('t("superAdmin")');
   });
 
@@ -437,5 +437,40 @@ describe("user accounts restored", () => {
     expect(legacy).not.toContain("Seule la propriétaire de cet Espace");
     expect(legacy).not.toContain("her own Muse");
     expect(legacy).not.toContain("dans son Muse");
+  });
+});
+
+describe("roles + automatic one-time code (Lam, 2027-01-01)", () => {
+  test("super-admin designates roles; plain admin cannot delete/promote", () => {
+    expect(actions).toContain("adminSetProfileRole: defineAction");
+    expect(app).toContain("api.adminSetProfileRole");
+    expect(legacy).toContain("services.adminSetProfileRole");
+    expect(actions).toContain("requireSuperAdmin");
+    expect(actions).toContain(
+      "Super-admin only: a plain admin cannot delete accounts or change roles.");
+    expect(schema).toContain('isSuperAdmin: integer("is_super_admin")');
+    expect(migrations.join("\n")).toContain("is_super_admin");
+    const cfMigration = readFileSync(
+      join(root,
+        "cloudflare/migrations/0004_super_admin_and_reset_email_trace.sql"),
+      "utf8");
+    expect(cfMigration).toContain("is_super_admin");
+    expect(cfMigration).toContain("email_status");
+    const cfSchema = readFileSync(
+      join(root, "cloudflare/worker/schema.ts"), "utf8");
+    expect(cfSchema).toContain("is_super_admin");
+    expect(cfSchema).toContain("email_status");
+    /* Backup users section is super-admin only too. */
+    expect(actions).toContain("actorIsSuperAdmin");
+  });
+  test("reset code emailed automatically on request, traced, hidden", () => {
+    expect(schema).toContain('emailStatus: text("email_status")');
+    expect(schema).toContain('emailError: text("email_error")');
+    expect(actions).toContain('"emailed"');
+    expect(actions).toContain("traceResetEmail");
+    expect(actions).toContain("not_configured");
+    expect(legacy).toContain("resetRequestEmailed");
+    expect(legacy).toContain("codeEmailedNoDisplay");
+    expect(legacy).not.toContain("data-toggle-admin");
   });
 });
