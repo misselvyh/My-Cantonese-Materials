@@ -472,7 +472,7 @@ Object.assign(I18N.fr, {
   sortLesson: "Ordre des leçons", sortTitle: "Titre A–Z",
   sortTheme: "Thème", sortCefrAsc: "CECR A1 → C2",
   sortCefrDesc: "CECR C2 → A1",
-  subTheme: "Sous-thème", allSubThemes: "Tous les sous-thèmes",
+  subTheme: "Sous-thème", allSubThemes: "Tous",
   allSources: "Tous les thèmes", cultureSourceLesson: "Notes des leçons",
   cultureSourceAdmin: "Notes du professeur (admin)",
   openLessonBtn: "Ouvrir la leçon",

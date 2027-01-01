@@ -3266,3 +3266,77 @@ html[data-theme="masculine-light"] .culture-hero-img{filter:saturate(.92)}
   .fontsel button{min-width:31px}
   .langsel button{padding:4px 5px}
 }
+
+/* ---------- Compact phone search & filters (Lam, 2027-01-01) ----------
+   Mobile only (desktop unchanged): the search/filter block takes
+   much less height on Vocabulary, Grammar, Culture, Music and
+   Lessons — slimmer fields, paddings, margins and filter chips.
+   Every text field/select keeps a >=16px font (max() floor, even
+   at the smallest A- step) so iOS never auto-zooms on focus;
+   touch targets stay usable (38-40px fields, 34px chips) and
+   labels stay whole. */
+@media (max-width:760px){
+  /* Vocabulary / Grammar / Culture shared search bar */
+  .searchbar{padding:7px 12px}
+  .searchbox{gap:7px;padding:2px 2px 2px 12px;border-radius:16px}
+  .searchbox svg,.lesson-search .ic{width:19px;height:19px}
+  .searchbox input,.lesson-search input{
+    font-size:max(16px,calc(16.5px * var(--font-scale,1)));padding:5px 0}
+  .clearbtn{min-width:36px;min-height:36px;border-radius:11px}
+  .hints{gap:5px;margin-top:6px;font-size:calc(12px * var(--font-scale,1))}
+  .hint{min-height:30px;padding:4px 10px}
+  .filters{gap:6px;margin-top:7px}
+  .filters label{font-size:calc(11px * var(--font-scale,1));
+    line-height:1.15;margin-bottom:2px}
+  .filters select{min-height:38px;padding:0 8px;border-radius:11px;
+    font-size:max(16px,calc(14px * var(--font-scale,1)))}
+  .lessonchip{margin-top:6px;padding:4px 6px 4px 11px}
+  .lessonchip button{min-width:32px;min-height:32px}
+  .toolbar{gap:7px;margin:10px 0 8px}
+  .tabs{padding:3px}
+  .tabs button{padding:6px 12px;min-height:36px}
+
+  /* Lessons search + filter chips + volume jump row */
+  .lesson-toolbar{gap:7px;padding:7px 0 6px;margin-bottom:4px}
+  .filter-chips{gap:5px}
+  .fchip{min-height:34px;padding:5px 11px;
+    font-size:calc(13px * var(--font-scale,1))}
+  .jumpbar{gap:5px;margin:7px 0 2px}
+  .jumpchip{min-height:34px;padding:5px 11px}
+
+  /* Music artist filter + sort */
+  .music-list-controls{gap:7px 10px;margin-top:9px}
+  .music-filter,.music-sort-wrap{
+    font-size:calc(12.5px * var(--font-scale,1))}
+  .music-filter span,.music-sort-wrap>span{margin-bottom:3px}
+  .music-filter input{min-height:40px;padding:0 10px;border-radius:12px;
+    font-size:max(16px,calc(16px * var(--font-scale,1)))}
+  .music-sort{gap:5px}
+  .music-sort-btn{min-height:38px;padding:0 11px;
+    font-size:calc(13px * var(--font-scale,1))}
+  .music-list-count{margin-top:6px}
+
+  /* Other filter rows: games level, badges, lyrics, admin vocab */
+  .levelrow{gap:7px;margin:9px 0 12px}
+  .levelrow select{min-height:40px;padding:0 10px;
+    font-size:max(16px,calc(15px * var(--font-scale,1)))}
+  .badges-filters{gap:5px;margin:9px 0 3px}
+  .badges-filters button{min-height:36px;padding:6px 11px}
+  .lyrics-filter-chips{gap:5px;margin:2px 0 9px}
+  .vq-filters{gap:7px;margin:10px 0 9px}
+  .vq-search{min-height:42px;padding:0 10px}
+  .vq-search input{min-height:40px;
+    font-size:max(16px,calc(16px * var(--font-scale,1)))}
+  .vq-filter{gap:2px;font-size:calc(12px * var(--font-scale,1))}
+  .vq-filter select{min-height:42px;padding:7px 10px;
+    font-size:max(16px,calc(16px * var(--font-scale,1)))}
+  .vq-chips{gap:5px}
+  .vq-chips .fchip{min-height:38px}
+  .vq-count{padding-bottom:8px}
+  #admin-lyrics-search{margin:4px 0 8px}
+
+  /* Lesson display-controls row, same spirit */
+  .controls{padding:8px 10px;margin:10px 0 5px;gap:6px 10px}
+  .seg button{padding:5px 10px;min-height:32px}
+  .toggle{padding:6px 11px;min-height:36px}
+}
