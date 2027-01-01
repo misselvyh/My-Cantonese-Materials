@@ -19,6 +19,7 @@ import { z } from "zod";
 import { Actions } from "../../server/src/actions";
 import type { Ctx } from "../space-sdk-shim/index";
 import { ensureSchema, type D1Like } from "./schema";
+import { handleNmtModelProxy, withSecurityHeaders } from "./nmt-proxy";
 interface R2Like {
   put(
     key: string,
@@ -387,8 +388,15 @@ export default {
         return json({ error: "Not found." }, 404);
       return blobGet(env, key);
     }
+    /* HY-MT model download, same origin (see nmt-proxy.ts):
+       the browser fetches /api/nmt-model/<file> and the Worker
+       streams it from Hugging Face, so the 1.4 GB click-
+       download no longer depends on the device reaching
+       huggingface.co / its Xet CDN cross-origin. */
+    const nmtProxy = await handleNmtModelProxy(request);
+    if (nmtProxy) return nmtProxy;
     if (url.pathname.startsWith("/api/"))
       return json({ error: "Not found." }, 404);
-    return env.ASSETS.fetch(request);
+    return withSecurityHeaders(await env.ASSETS.fetch(request));
   },
 };
