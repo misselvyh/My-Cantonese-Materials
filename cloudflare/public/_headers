@@ -5,11 +5,14 @@
 
 # Content-Security-Policy: identical to CONTENT_SECURITY_POLICY in
 # cloudflare/worker/nmt-proxy.ts (a test pins the two copies).
+# script-src allows https://www.youtube.com for the YouTube
+# IFrame API (iframe_api + www-widgetapi.js): without it the
+# playlist player is CSP-blocked before it can load.
 # connect-src explicitly allows the HY-MT model download hosts
 # (Hugging Face + redirect CDNs) so the click-download in
 # Admin -> Packages can never be CSP-blocked; the download itself
 # goes through the same-origin /api/nmt-model/ proxy first.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://drive.google.com; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://cdn-lfs.huggingface.co https://*.hf.co https://*.cdn.hf.co https://us.aws.cdn.hf.co https://cas-bridge.xethub.hf.co https://fonts.googleapis.com https://fonts.gstatic.com https://www.youtube-nocookie.com https://i.ytimg.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://www.youtube.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://drive.google.com; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://cdn-lfs.huggingface.co https://*.hf.co https://*.cdn.hf.co https://us.aws.cdn.hf.co https://cas-bridge.xethub.hf.co https://fonts.googleapis.com https://fonts.gstatic.com https://www.youtube-nocookie.com https://i.ytimg.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
