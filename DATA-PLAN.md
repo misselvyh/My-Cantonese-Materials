@@ -1871,3 +1871,73 @@ documentée dans le README. Aucun secret/e-mail/chemin local dans le zip
   propriétaire, Muse, fonctionnement interne) en EN/FR/中文 ;
   libellés courts seulement, erreurs/confirmations/champs requis
   conservés.
+
+## NMT jamais appelé + « Low confidence » visible (2027-01-01, Lam)
+
+- Symptôme rapporté : modèle HY-MT1.5-1.8B-ONNX q4 téléchargé,
+  toggle « HY-MT1.5-1.8B NMT runtime » activé/sauvegardé, WebGPU
+  disponible, mais aucune ligne de l'extrait en [NMT] (sorties
+  [IMPROVED_RULES]/[FALLBACK_DICT]) et message « Low confidence —
+  check this line · 62 % » visible côté apprenant. Le cache
+  modèle, le toggle sauvegardé et WebGPU sont sur l'appareil de
+  Lam, inaccessibles depuis le build : aucun état de son appareil
+  n'est prétendu lu ici ; le diagnostic est produit par le code
+  sur son appareil (Admin → Packages → « NMT diagnostic »).
+- Causes trouvées dans le code (vérifiées ici) :
+  1. Timeout unique de 10 s/ligne couvrant aussi démarrage du
+     worker + lecture des 1,4 Go en cache + création de session
+     ONNX : la 1re ligne tombait en timeout, le worker était tué,
+     chaque ligne suivante recommençait le chargement et tombait
+     aussi — le NMT ne pouvait jamais démarrer dans le pipeline
+     paroles (la validation forcée, à 180 s, était le seul chemin
+     viable). Correctif : délais séparés — chargement ≤180 s une
+     fois (session ensuite chaude), premier token ≤2 s en WebGPU
+     à chaud (timeout admin en WASM), génération ≤60 s,
+     max_new_tokens 256, annulation par ligne sans tuer la
+     session, échec de chargement mémorisé avec erreur complète
+     (message + stack) au lieu d'un fallback silencieux.
+  2. Sauvegarde paroles à texte inchangé : l'annotation stockée
+     gagnait verbatim, le résultat NMT calculé à la sauvegarde
+     était silencieusement jeté. Correctif : une ligne [NMT]
+     fraîchement générée remplace la ligne règles stockée (les
+     lignes manuelles gagnent toujours) ; model/elapsed/
+     downloadedBytes survivent à l'éditeur.
+  3. Affichage : les paroles stockées gardaient leur traduction
+     règles pour toujours ; activer/télécharger le modèle ne
+     changeait rien de visible. Correctif : sur l'appareil où le
+     modèle est réellement en cache et le runtime activé, les
+     lignes non manuelles hors translation memory/phrase table
+     sont retraduites ligne par ligne à l'affichage (aucun
+     réseau, Cache API seulement).
+  4. Statut « installed » statique (badge toujours « not
+     installed ») et tokenizer déduit du modèle sans contrôle :
+     désormais calculé au chargement depuis le Cache API réel,
+     fichier par fichier (modèle + tokenizer séparément, fichiers
+     manquants listés, enregistrement IndexedDB réparé si le
+     cache est complet). Toggle : miroir local (localStorage) en
+     plus du réglage serveur, pour survivre à un échec de
+     chargement des réglages au démarrage.
+- Trace par ligne (path, model, confidence, elapsed_ms,
+  timeout_ms, first_token_deadline_ms, load_ms, device,
+  nmt_skip_reason exact : runtime_disabled /
+  model_not_installed / tokenizer_not_installed /
+  translation_memory / phrase_table / manual_edit /
+  timeout_load / timeout_first_token / timeout_total /
+  exception / low_confidence_below_threshold, erreur complète)
+  dans un anneau localStorage (200 lignes), visible et
+  téléchargeable en admin (nmt_diagnostic.json), panneau
+  masquable. Bouton diagnostic sur les 5 lignes de l'extrait de
+  Lam, sans téléchargement ni réseau. Aucune fausse trace [NMT] :
+  un fallback garde son vrai path et son motif.
+- « Low confidence » : retiré de l'UI apprenant (au plus une puce
+  grise neutre sans texte ni pourcentage) ; conservé dans
+  l'éditeur admin, la trace et les données stockées. Seuil -1,2
+  inchangé, appliqué à la log-prob moyenne/token du NMT ; une
+  sortie NMT rejetée garde la traduction règles pour l'apprenant
+  (plus le texte source comme fausse traduction) et n'est jamais
+  post-traitée par les règles.
+- Reste à confirmer sur l'appareil de Lam (non vérifiable ici) :
+  toggle sauvegardé lu au chargement, fichiers modèle/tokenizer
+  présents en cache, adaptateur WebGPU, et trace réelle des 5
+  lignes (critère : ≥4/5 en [NMT] ou translation memory, sorties
+  fluides). Livrable : zip DELTA uniquement.
