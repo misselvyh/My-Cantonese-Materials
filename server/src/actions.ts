@@ -171,9 +171,16 @@ async function sha256Hex(text: string): Promise<string> {
    (learner_state key `profile:<id>`, admin: `profile:admin`).
    Guests keep the automatic learner space (verified Muse viewer
    identity, or progress kept on the device from the shared link).
-   Administration: the verified Space owner in her own Muse, the
-   signed-in "admin" account (once its default password has been
-   changed), or a learner profile an admin promoted.
+   Administration (Lam, 2027-01-01: "Panel Admin seulement visible
+   et accessible pour utilisateurs aux droits admin / Préconfigurer
+   Super-admin"): the Admin panel is visible and accessible only to
+   a signed-in account with admin rights — the preconfigured
+   super-admin account "admin" (created automatically on first
+   load, in every copy incl. Cloudflare; default password must be
+   changed before the panel opens) or a learner profile an admin
+   promoted. No owner bypass: opening the app in the owner's Muse
+   no longer shows the panel by itself; the owner keeps only the
+   super-admin password recovery / first-sign-in exemption.
 
    Security (as on 2026-12-30): PBKDF2-HMAC-SHA256 password hashes,
    100 000 iterations (the shared-link runtime cap), random salt per
@@ -215,6 +222,7 @@ const publicUserSchema = z.object({
   email: z.string(),
   avatar: z.number(),
   isAdmin: z.boolean(),
+  isSuperAdmin: z.boolean(),
   mustChangePassword: z.boolean(),
   createdAt: z.string(),
   lastLoginAt: z.string().nullable(),
@@ -417,6 +425,7 @@ async function publicProfile(
     email,
     avatar: profile.avatar,
     isAdmin: profile.isAdmin === 1,
+    isSuperAdmin: false,
     mustChangePassword: false,
     createdAt: profile.createdAt.toISOString(),
     lastLoginAt: profile.lastLoginAt
@@ -435,6 +444,7 @@ async function publicAdmin(ctx: Ctx, admin: AdminRow): Promise<PublicUser> {
     email: await decryptField(ctx, admin.email),
     avatar: -1,
     isAdmin: true,
+    isSuperAdmin: true,
     mustChangePassword: admin.isDefault === 1,
     createdAt: admin.createdAt.toISOString(),
     lastLoginAt: admin.lastLoginAt ? admin.lastLoginAt.toISOString() : null,
@@ -604,14 +614,24 @@ function sessionStateKey(session: Session): string {
     ? "profile:admin"
     : `profile:${session.profile.id}`;
 }
+/* Panel access: a signed-in account with admin rights only — the
+   preconfigured super-admin once its default password has been
+   changed, or a promoted learner profile. Guests, ordinary
+   learners and the verified owner without an admin session get
+   false, so the Admin tab is neither shown nor reachable. */
 function sessionIsAdmin(session: Session | null): boolean {
   if (!session) return false;
-  return session.kind === "admin" || session.profile.isAdmin === 1;
+  if (session.kind === "admin") return session.admin.isDefault !== 1;
+  return session.profile.isAdmin === 1;
 }
 
-/* The admin account row, created with the default password only in
-   an authorised context (verified owner, or the setup code): an
-   unauthenticated load never creates or resets it. */
+/* The preconfigured super-admin account ("admin"): created
+   automatically on first load in every copy (Muse, shared link,
+   Cloudflare) with the default password, flagged isDefault until
+   Lam changes it — the panel stays closed until then, and a
+   default-password sign-in from outside the owner's Muse still
+   requires the one-time setup code, so creating the row early
+   opens nothing. An existing row is never reset here. */
 async function loadAdminAccount(ctx: Ctx): Promise<AdminRow | null> {
   const db = ctx.db<typeof schema>();
   const [row] = await db
@@ -645,8 +665,11 @@ async function ensureAdminAccount(
     updatedAt: now,
     lastLoginAt: null,
   };
-  await db.insert(schema.adminAccount).values(row);
-  return row;
+  await db
+    .insert(schema.adminAccount)
+    .values(row)
+    .onConflictDoNothing();
+  return (await loadAdminAccount(ctx)) ?? row;
 }
 
 async function validSetupCode(code: string | undefined): Promise<boolean> {
@@ -659,15 +682,17 @@ async function validSetupCode(code: string | undefined): Promise<boolean> {
 }
 
 type AdminActor =
-  | { kind: "owner" }
   | { kind: "admin" }
   | { kind: "profile"; profile: ProfileRow };
 
+/* Every admin action goes through this gate: only a signed-in
+   account with admin rights (super-admin with a changed password,
+   or promoted profile). The verified owner alone no longer opens
+   the panel — she signs in as the super-admin like on Cloudflare. */
 async function requireAdmin(
   ctx: Ctx,
   authToken?: string,
 ): Promise<AdminActor> {
-  if (ctx.viewer?.isOwner) return { kind: "owner" };
   const session = await resolveSession(ctx, authToken);
   if (session?.kind === "admin") {
     if (session.admin.isDefault === 1)
@@ -679,7 +704,7 @@ async function requireAdmin(
   if (session?.kind === "profile" && session.profile.isAdmin === 1)
     return { kind: "profile", profile: session.profile };
   throw new Error(
-    "Admin only: sign in with the admin account (Profile tab).",
+    "Admin only: sign in with an account that has admin rights (Profile tab).",
   );
 }
 
@@ -2156,18 +2181,15 @@ export const Actions = {
       const { state, saved } = key
         ? await loadState(ctx, key)
         : { state: DEFAULT_STATE, saved: false };
-      // The owner opening the app creates the admin account with its
-      // default password (authorised context); anyone else only
-      // learns that setup is still required.
-      const admin = await ensureAdminAccount(
-        ctx,
-        Boolean(ctx.viewer?.isOwner),
-      );
+      // Preconfigured super-admin: the "admin" account exists from
+      // the first load of every copy (default password, forced
+      // change, setup code required outside the owner's Muse).
+      const admin = await ensureAdminAccount(ctx, true);
       return {
         state,
         saved,
-        isAdmin:
-          Boolean(ctx.viewer?.isOwner) || sessionIsAdmin(session),
+        // Admin panel: signed-in admin-rights accounts only.
+        isAdmin: sessionIsAdmin(session),
         user: session
           ? session.kind === "admin"
             ? await publicAdmin(ctx, session.admin)
@@ -4669,12 +4691,12 @@ export const Actions = {
       if (usernameKey === "admin") {
         const ownerHere = Boolean(ctx.viewer?.isOwner);
         const codeOk = await validSetupCode(args.setupCode);
-        let admin = await ensureAdminAccount(ctx, ownerHere || codeOk);
+        // Preconfigured super-admin: always present (created on
+        // first load / here), never dependent on who asks first.
+        let admin = await ensureAdminAccount(ctx, true);
         if (!admin) {
           await verifyPassword(args.password, DUMMY_PASSWORD_HASH);
-          throw new Error(
-            "The admin account is not set up yet in this copy: enter the one-time setup code issued to the owner, with username “admin” and the default password.",
-          );
+          throw generic;
         }
         const typedDefault =
           args.password.trim().toLowerCase() === "admin";
@@ -4724,7 +4746,8 @@ export const Actions = {
         return {
           token,
           user: await publicAdmin(ctx, fresh),
-          isAdmin: true,
+          // Panel opens only once the default password is changed.
+          isAdmin: fresh.isDefault !== 1,
           mustChangePassword: fresh.isDefault === 1,
         };
       }
@@ -5082,7 +5105,7 @@ export const Actions = {
 
   adminListProfiles: defineAction({
     description:
-      "Admin only: lists every registered learner account (username, avatar, personal information, admin flag, creation and last sign-in, XP and lessons done) plus pending/issued password-reset requests, for Admin → Users.",
+      "Admin only: lists the preconfigured super-admin account first, then every registered learner account (username, avatar, personal information, admin flag, creation and last sign-in, XP and lessons done), plus pending/issued password-reset requests, for Admin → Users.",
     request: z.object({ authToken: authTokenSchema }),
     response: z.object({
       users: z.array(
@@ -5114,7 +5137,7 @@ export const Actions = {
           .select()
           .from(schema.passwordResetRequests)
           .orderBy(desc(schema.passwordResetRequests.requestedAt)),
-        loadAdminAccount(ctx),
+        ensureAdminAccount(ctx, true),
       ]);
       const stateByKey = new Map(states.map((s) => [s.viewerKey, s]));
       const users = await Promise.all(
@@ -5136,6 +5159,23 @@ export const Actions = {
             };
           }),
       );
+      // The preconfigured super-admin heads the list (isSuperAdmin:
+      // the client shows no grant/revoke, reset-code or delete
+      // controls for it — its rights are permanent).
+      if (admin) {
+        const row = stateByKey.get("profile:admin");
+        const progress = row
+          ? parseJson<{ done?: Record<string, number> }>(
+              row.progressJson,
+              {},
+            )
+          : {};
+        users.unshift({
+          ...(await publicAdmin(ctx, admin)),
+          xp: row?.xp ?? 0,
+          lessonsDone: Object.keys(progress.done ?? {}).length,
+        });
+      }
       return {
         users,
         resetRequests: requests
