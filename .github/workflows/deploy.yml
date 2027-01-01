@@ -1,1 +1,86 @@
+# Déploiement 100 % GitHub → Cloudflare Workers + D1 (gratuit).
+#
+# À chaque push sur `main` (ou via l'onglet Actions → Run workflow) :
+#   1. crée la base D1 si elle n'existe pas encore (ou la réutilise) ;
+#   2. applique les migrations D1 ;
+#   3. build le client ;
+#   4. déploie le Worker et affiche l'URL *.workers.dev.
+#
+# Seuls prérequis, une seule fois, dans GitHub :
+#   Settings → Secrets and variables → Actions → New repository secret
+#     CLOUDFLARE_API_TOKEN   (token Cloudflare « Edit Cloudflare
+#                             Workers » + permission Account → D1 → Edit)
+#     CLOUDFLARE_ACCOUNT_ID  (Cloudflare → Workers & Pages → Account ID)
+# Aucun `npm run setup` local, aucun database_id à committer :
+# le workflow résout la base par son nom à chaque exécution.
+# Détail pas à pas : README-DEPLOY.md, section « Déploiement depuis
+# GitHub (100 % gratuit, sans ordinateur) ».
+name: Deploy to Cloudflare
 
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier les secrets Cloudflare
+        run: |
+          missing=0
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Secret manquant : CLOUDFLARE_API_TOKEN (Settings → Secrets and variables → Actions → New repository secret)."
+            missing=1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Secret manquant : CLOUDFLARE_ACCOUNT_ID (Settings → Secrets and variables → Actions → New repository secret)."
+            missing=1
+          fi
+          exit $missing
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci || npm install
+
+      - name: Créer ou réutiliser la base D1
+        run: node cloudflare/scripts/ensure-d1.mjs
+
+      - name: Appliquer les migrations D1
+        run: npx wrangler d1 migrations apply DB --remote
+
+      - name: Build du client
+        run: npm run build
+
+      - name: Déployer le Worker
+        run: |
+          set -o pipefail
+          npx wrangler deploy 2>&1 | tee /tmp/deploy.log
+          url="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -n 1)"
+          {
+            echo "## ✅ Déployé sur Cloudflare"
+            echo ""
+            if [ -n "$url" ]; then
+              echo "Ton app est en ligne : **$url**"
+            else
+              echo "Déploiement terminé — l'URL *.workers.dev est dans le log de cette étape."
+            fi
+            echo ""
+            echo "Première connexion : onglet Profile → \`admin\` / mot de passe par défaut + ton code de première configuration (voir README-DEPLOY.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
