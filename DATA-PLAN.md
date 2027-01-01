@@ -1661,3 +1661,213 @@ documentée dans le README. Aucun secret/e-mail/chemin local dans le zip
   `package.json` versions npm exactes, chemin local neutralisé
   dans `eval/after_nmt.json` ; exclus : `app.db`, `node_modules`,
   builds, audits, `.harness`, `bun.lock`).
+
+## Version Cloudflare Workers + D1 prête à déployer (2027-01-01)
+
+- Lam : « Je veux contourner cette config et avoir une version prete
+  à dployer » (config = `@hatch/space-sdk` privé, bloquant hors
+  Muse). Adaptateur ajouté dans `cloudflare/` sans modifier le code
+  applicatif (`client/src`, `server/src` identiques ; seule retouche
+  partagée : utilitaire CSS `.min-h-screen` dans `theme.css`) :
+  shim local du même nom (`file:./cloudflare/space-sdk-shim` :
+  `defineAction`/`z`/`Ctx`, `createActionClient`/`spaceQueryClient`/
+  `SafeAreaTopScrim`), Worker (`POST /api/actions` validé zod,
+  `GET /api/blobs/*`, assets statiques SPA), D1 via `drizzle-orm/d1`
+  avec migration consolidée `cloudflare/migrations/0001_init.sql`
+  (état final des 29 migrations + `blob_store` pour l'audio voix
+  générées sans R2 ; R2 optionnel), `ctx.viewer = null` (invité =
+  appareil, comptes/admin inchangés, code de première configuration
+  pour l'admin), `ctx.inference` optionnel (API compatible OpenAI
+  via secret `AI_API_KEY`, ou Workers AI ; replis hors ligne
+  existants sinon), build client Vite (attributs d'import Bun
+  réécrits `?raw`/`?url`), `wrangler.toml`, `npm run setup`
+  (création D1 + migrations + build + deploy), workflow GitHub
+  Actions, procédure FR `cloudflare/README-DEPLOY.md`.
+- Export : `node cloudflare/export.mjs` →
+  `~/workspace/my-cantonese-materials-cloudflare.zip` (racine =
+  projet autonome, sans `app.db`/`node_modules`/secrets).
+  Vérifié en dossier vierge le 2027-01-01 : `npm install` public,
+  `vite build` (208 fichiers, aucun > 25 Mio), typecheck propre,
+  migrations D1 locales, `wrangler dev` + appels réels (état
+  invité/connecté, inscription, connexion, sauvegarde progression,
+  duels, refus admin invité, outil cantonais sans IA puis avec mock
+  OpenAI-compatible, blob D1 GET/HEAD, fallback SPA),
+  `wrangler deploy --dry-run` OK (Worker 1,3 Mio / 249 Kio gzip).
+  Déploiement réel sur le compte Cloudflare de Lam non effectué
+  (identifiants requis) : `npm install && npm run setup`.
+- 2027-01-01 (GitHub 100 %) : workflow réécrit pour déployer depuis
+  les seuls secrets GitHub `CLOUDFLARE_API_TOKEN` /
+  `CLOUDFLARE_ACCOUNT_ID` (Lam a ajouté les secrets, pas d'ordinateur
+  pour `npm run setup`) : `cloudflare/scripts/ensure-d1.mjs` crée ou
+  réutilise la base D1 par nom et patche `wrangler.toml` dans le
+  runner, puis migrations + build + `wrangler deploy`, URL
+  workers.dev dans le résumé du run. Zip régénéré avec le projet à
+  la racine (`.github/` à la racine pour l'upload GitHub, 293
+  fichiers, ~35 Mio) ; ensure-d1 testé avec faux Wrangler
+  (création, réutilisation, idempotence, erreur token claire).
+  Déploiement réel toujours à faire par Lam : contenu du zip à la
+  racine du dépôt, push `main`, onglet Actions.
+
+## Logout visible, anti-bot à l'inscription seulement (2027-01-01)
+
+- Lam : « Manque fonctionnalité logout / Retirer controle antibot
+  pour se logguer / Seulement à l'inscription / Controle antibot
+  ne fonctionne pas / Intégrer besoin au cycle ». Déconnexion :
+  bouton dans la barre du haut sur tous les onglets (icône seule
+  sur mobile, libellé accessible) + barre de compte en haut du
+  Profil (avant : seulement en bas de la carte, après les
+  avatars) ; action partagée `signOutNow`, jeton effacé des deux
+  stockages (local + session) pour qu'une session ne ressuscite
+  pas après logout. Anti-bot retiré de la connexion et de la
+  demande de réinitialisation (formulaires, services client,
+  actions serveur `signIn` / `requestPasswordReset` ; verrouillage
+  progressif conservé à la connexion, demande unique + délai d'1 h
+  conservés au reset) ; conservé à l'inscription (et au formulaire
+  Contact anti-spam, compte connecté requis). Fiabilité anti-bot :
+  bouton « Nouvelle question » lié une seule fois par boîte
+  (`formError` empilait les écouteurs → chargements concurrents),
+  garde de séquence (seul le dernier chargement écrit question +
+  id, plus de paire désynchronisée rejetant les bonnes réponses),
+  réponse désactivée pendant le chargement, soumission bloquée
+  avec message localisé si la question n'est pas chargée, erreurs
+  locales (mots de passe différents) sans rechargement de la
+  question, et côté serveur validations de format avant
+  consommation du défi à usage unique. Test de garde ajouté dans
+  `accounts.test.ts`, entrée « What's new » du 2027-01-01
+  complétée (EN/FR/zh-CN). Code applicatif partagé avec la version
+  Cloudflare : le zip d'export est à régénérer et pousser sur
+  GitHub pour que le déploiement Cloudflare en profite.
+
+## Zip Cloudflare régénéré après logout/anti-bot (2027-01-01)
+
+- Lam : « Mets à jour le zip Cloudflare ». Zip régénéré via
+  `node cloudflare/export.mjs` →
+  `~/workspace/my-cantonese-materials-cloudflare.zip` (293 fichiers,
+  ~35 Mio, racine = racine du dépôt GitHub, sans
+  `app.db`/`node_modules`/secrets ; SHA-256
+  745fa21289c48b204e5c12b94f64eb9d696e7c0b4dfda5f4468dbe2460c1e09a).
+  Par rapport au zip précédent (workflow GitHub Actions, avant la
+  correction logout/anti-bot) : aucun fichier nouveau ni supprimé
+  (293 fichiers avant et après) ; 7 fichiers modifiés, chemins
+  identiques dans le zip et dans le dépôt :
+  `client/src/App.tsx`, `client/src/legacy.ts`,
+  `client/src/theme.css`, `client/src/changelog.ts`,
+  `client/src/accounts.test.ts`, `server/src/actions.ts`,
+  `server/src/schema.ts`. Pour mettre à jour le dépôt GitHub
+  existant, pousser ces 7 fichiers (ou remplacer tout le contenu
+  par celui du zip) sur `main` ; le workflow « Deploy to
+  Cloudflare » redéploie. Sous-domaine workers.dev
+  `dplam-vo.workers.dev` enregistré par Lam le 2027-01-01.
+
+## Réparation connexion Super-admin Cloudflare / D1 existante (2027-01-01)
+
+- Lam, sur son déploiement Cloudflare : « Connexion Cloudflare —
+  Failed query: select … from "admin_account" … ». Cause : sa base
+  D1 existante a été créée par un export antérieur aux tables de
+  comptes ; Wrangler ne rejoue jamais une migration déjà
+  enregistrée (`0001_init.sql` modifié), donc `admin_account`
+  manquait alors que le code déployé la requêtait dès le premier
+  chargement (`ensureAdminAccount`).
+- Correction, valable sur base existante comme neuve, sans perte de
+  données et sans action manuelle : nouvelle migration
+  `cloudflare/migrations/0002_repair_accounts_schema.sql` (schéma
+  complet en `CREATE TABLE/INDEX IF NOT EXISTS`, appliquée par le
+  workflow GitHub Actions après `0001_init.sql` au prochain push)
+  + auto-réparation au démarrage du Worker
+  (`cloudflare/worker/schema.ts`, appelée par
+  `cloudflare/worker/index.ts` avant la première action/blob :
+  tables manquantes créées, colonnes manquantes ajoutées via
+  `PRAGMA table_info` + `ALTER TABLE`, lignes existantes intactes).
+- Parcours première connexion Super-admin vérifié en simulation
+  sur base « ancienne » réparée : `getState`
+  (`adminSetupRequired=true`) → `admin`/`admin` sans code refusé →
+  avec le code de première configuration (émis à Lam dans Muse,
+  seul son hash SHA-256 est dans `server/src/actions.ts`, jamais
+  écrit dans le dépôt/zip) accepté, changement forcé →
+  `adminChangePassword` → reconnexion nouveau mot de passe,
+  `isAdmin=true`, panel accessible. Test de garde :
+  `cloudflare/worker/schema.test.ts` (base sans tables de comptes,
+  `admin_account` partielle, migration 0002 ancienne/neuve,
+  idempotence).
+- Config D1 attendue : binding `DB`, base
+  `my-cantonese-materials`, `database_id` injecté par le workflow
+  dans le runner (placeholder dans le dépôt), migrations `0001`
+  puis `0002`. Détail et vérification dashboard dans
+  `cloudflare/README-DEPLOY.md`. Livrable : zip DELTA uniquement
+  (fichiers nouveaux/modifiés, chemins racine du dépôt).
+
+## Avatar, envoi automatique du one-time code, défilement (2027-01-01)
+
+- Demandes de Lam : « Il manque fonctionnalité sélection Avatar »,
+  « Automatisation envoi one-time code ? (via un email non
+  existant ou mail type do-not-reply ?) », puis « optimiser
+  défilement haut bas pour les longs scrolls ».
+- Avatar : sélecteur à l'inscription ET dans le Profil (16
+  portraits existants + aucun), persisté par compte
+  (`profiles.avatar` ; admin : préférences sauvegardées
+  `profile:admin`), affiché profil/duels/Admin → Messages.
+  Boutons flottants haut/bas sur les pages longues seulement.
+- E-mail automatique : aucun expéditeur inventé (rejeté/spam) ;
+  un `do-not-reply@` exige un domaine vérifié (SPF/DKIM) chez le
+  fournisseur. Fournisseurs gratuits compatibles Workers via
+  HTTPS, configurables dans Admin → Utilisateurs (clé chiffrée
+  AES-256-GCM dans `app_settings`, jamais retournée/exportée) ou
+  secrets Worker Cloudflare ; repli code manuel admin si non
+  configuré ou refus fournisseur. Sources consultées le
+  2027-01-01 (URLs verbatim) :
+  - https://docs.frontmail.dev/services/resend/
+  - https://spreecommerce.org/docs/integrations/email/resend
+  - https://flaviocopes.com/resend-transactional-email-workers/
+  - https://kickstat-docs-v2.netlify.app/third-party/brevo/
+  - https://usenightowl.com/guides/setup-nightowl-with-brevo-smtp/
+  - https://developers.brevo.com/docs/send-a-transactional-email/llms.txt
+  Faits retenus : Resend gratuit 3 000/mois, 100/jour, domaine
+  vérifié requis pour écrire aux apprenants (sans domaine,
+  `onboarding@resend.dev` seulement vers l'adresse du compte) ;
+  Brevo gratuit 300/jour, un expéditeur unique vérifié par lien
+  de confirmation suffit sans domaine (adresse Gmail réécrite en
+  `@brevosend.com`), domaine authentifié (SPF/DKIM/DMARC) pour
+  un vrai `do-not-reply@`. Endpoints : Brevo
+  `POST https://api.brevo.com/v3/smtp/email` (en-tête `api-key`),
+  Resend `POST https://api.resend.com/emails` (Bearer).
+- Aucun secret dans le code ni le zip delta. Livrable : zip
+  DELTA uniquement (nouveaux/modifiés, suppressions indiquées).
+
+## Duels/amis + code de récupération super-admin (2027-01-01, demandes de Lam pendant le build)
+
+- Admins cachés des adversaires : le pool d'adversaires exclut le
+  super-admin et les comptes promus admin (`eligibleOpponents`),
+  côté serveur ; `listDuels` ne renvoie plus la liste complète des
+  apprenants (anti-énumération). Adversaire par défaut tiré
+  aléatoirement côté serveur (préférence sans duel en cours,
+  reroll excluant l'adversaire actuel si possible), présenté par
+  « Your opponent is... » + avatar, username, badge genre, badge
+  nationalité (EN/FR/中文). Choix d'un ami seulement si la liste
+  d'amis n'est pas vide.
+- Amis : table `friendships` (migration drizzle 0030 + Cloudflare
+  0003 + auto-réparation Worker), une ligne par paire, statuts
+  pending/accepted/declined. Ajout par username ou e-mail (lookup
+  par hash `email_key`, e-mail jamais renvoyé), réponse neutre
+  `{ok:true}` dans tous les cas non créateurs (introuvable, admin,
+  soi-même, doublon, refus < 7 jours, plafond 20 demandes en
+  attente), demande mutuelle = acceptation automatique. Sauvegarde
+  admin inclut les amitiés ; suppression de compte les efface.
+- Code de récupération super-admin à usage unique : l'ancien code
+  de configuration statique devient « première configuration
+  seulement » (valable tant que le mot de passe par défaut est
+  actif, inutile ensuite). Génération sûre uniquement par la
+  propriétaire dans Muse (`generateAdminRecoveryCode`, owner-only,
+  affiché une fois, hash SHA-256 seulement en base, expiration
+  60 min, nouveau code invalide l'ancien) ou via le secret
+  Cloudflare `ADMIN_RECOVERY_CODE` (expiration optionnelle
+  `ADMIN_RECOVERY_CODE_EXPIRES_AT`, consommé après un usage,
+  rotation du secret pour un nouveau code). Aucun endpoint public.
+  Usage : connexion admin + mot de passe « admin » + code dans le
+  champ code de configuration → réinitialisation au défaut avec
+  changement forcé, code consommé. Aucun secret dans le code/zip.
+- Descriptions succinctes (Lam, 2027-01-01) : suppression du
+  message « Only the owner of this Space can edit the lyrics… »
+  et des blocs explicatifs verbeux du même genre (permissions,
+  propriétaire, Muse, fonctionnement interne) en EN/FR/中文 ;
+  libellés courts seulement, erreurs/confirmations/champs requis
+  conservés.
