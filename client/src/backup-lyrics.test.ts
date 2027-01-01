@@ -273,4 +273,44 @@ describe("lyrics backup export → restore round-trip", () => {
     expect(restored?.lyrics_text).toBe(SONG.text);
     expect(JSON.parse(restored?.annotation_json ?? "{}")).toEqual(ANNOTATIONS);
   });
+
+  test("replace restore with no lyrics in the file keeps stored lyrics (anti-wipe)", async () => {
+    const target = freshDb();
+    seedSong(target.sqlite);
+    const res = await importLyrics(target.ctx, "replace", {
+      format: "my-cantonese-materials-backup",
+      version: 1,
+      content: { lyrics: [] },
+    });
+    expect(res.counts.lyrics).toBe(0);
+    expect(res.warnings.join(" ")).toContain("kept instead of being replaced");
+    const kept = readSong(target.sqlite, SONG.videoId);
+    expect(kept?.lyrics_text).toBe(SONG.text);
+    expect(JSON.parse(kept?.annotation_json ?? "{}")).toEqual(ANNOTATIONS);
+  });
+
+  test("deletion tombstones travel with the backup and are reproduced", async () => {
+    const source = freshDb();
+    seedSong(source.sqlite);
+    const now = Date.now();
+    source.sqlite
+      .prepare(
+        `INSERT INTO song_lyrics
+         (video_id, title, artist, lyrics_text, annotation_json,
+          created_at, updated_at)
+         VALUES ('deletedSong1', '', '', '', '{}', ?, ?)`,
+      )
+      .run(now, now);
+    const { backup } = await exportLyrics(source.ctx);
+    expect(
+      (backup.content as { deletedLyrics?: string[] }).deletedLyrics,
+    ).toEqual(["deletedSong1"]);
+
+    const target = freshDb();
+    await importLyrics(target.ctx, "merge", backup);
+    const tombstone = readSong(target.sqlite, "deletedSong1");
+    expect(tombstone).not.toBeNull();
+    expect(tombstone?.lyrics_text).toBe("");
+    expect(readSong(target.sqlite, SONG.videoId)?.lyrics_text).toBe(SONG.text);
+  });
 });

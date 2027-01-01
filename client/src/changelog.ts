@@ -38,6 +38,30 @@ export function groupChangelogByDate(
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2027-01-02",
+    en: {
+      title: "Your data survives every update",
+      items: [
+        "Sign-in and lyrics badges fixed after deployments; restored lyrics, accounts and progress are now guarded at every update — a deployment that would lose data fails instead.",
+        "Sign in with your username or your email.",
+      ],
+    },
+    fr: {
+      title: "Tes données survivent à chaque mise à jour",
+      items: [
+        "Connexion et badges de paroles corrigés après les déploiements ; paroles, comptes et progression protégés à chaque mise à jour.",
+        "Connecte-toi avec ton nom d'utilisateur ou ton e-mail.",
+      ],
+    },
+    zh: {
+      title: "你的数据在每次更新后都保留",
+      items: [
+        "修复部署后登录和歌词标记的问题；恢复的歌词、账号和进度现在每次更新都受到保护——会丢失数据的部署将直接失败。",
+        "可以用用户名或邮箱登录。",
+      ],
+    },
+  },
+  {
     date: "2027-01-01",
     en: {
       title: "Grammar & Culture, accounts, duels",

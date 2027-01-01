@@ -2160,6 +2160,12 @@ Object.assign(I18N.en, {
   signInTitle: "Sign in", signInBtn: "Sign in",
   registerTitle: "Create an account", registerBtn: "Create my account",
   username: "Username", password: "Password",
+  usernameOrEmail: "Username or email",
+  authInvalid: "Incorrect username/email or password.",
+  authLocked: "Too many failed attempts. Try again in about {x} minute(s).",
+  authSessionExpired: "Your session has expired. Sign in again.",
+  authServerError: "Sign-in is unavailable right now (connection or server problem). Try again in a moment.",
+  authSetupCodeRequired: "First admin sign-in from here also needs the first-configuration code issued to the owner (or a generated one-time recovery code). Enter it below and sign in again.",
   newPassword: "New password", currentPassword: "Current password",
   confirmPassword: "Confirm the new password",
   gender: "Gender", genderFemale: "Female", genderMale: "Male",
@@ -2174,7 +2180,7 @@ Object.assign(I18N.en, {
   antiBotLoadFailed: "The anti-bot question could not load. Tap “New question” and try again.",
   forgotPassword: "Forgot your password?",
   forgotTitle: "Forgot your password?",
-  forgotSub: "Enter your username. A one-time code is emailed if automatic email is on; otherwise the admin issues it.",
+  forgotSub: "Enter your username or email. A one-time code is emailed if automatic email is on; otherwise the admin issues it.",
   sendResetRequest: "Send the request",
   resetRequestSent: "Request recorded. If this account exists, its code is on its way or the admin will issue it.",
   haveResetCode: "I have a code",
@@ -2275,6 +2281,12 @@ Object.assign(I18N.fr, {
   signInTitle: "Connexion", signInBtn: "Se connecter",
   registerTitle: "Créer un compte", registerBtn: "Créer mon compte",
   username: "Nom d'utilisateur", password: "Mot de passe",
+  usernameOrEmail: "Nom d'utilisateur ou e-mail",
+  authInvalid: "Nom d'utilisateur/e-mail ou mot de passe incorrect.",
+  authLocked: "Trop de tentatives échouées. Réessaie dans environ {x} minute(s).",
+  authSessionExpired: "Ta session a expiré. Reconnecte-toi.",
+  authServerError: "La connexion est indisponible pour le moment (problème de connexion ou de serveur). Réessaie dans un instant.",
+  authSetupCodeRequired: "La première connexion admin depuis ici demande aussi le code de première configuration remis à la propriétaire (ou un code de récupération à usage unique). Saisis-le ci-dessous et reconnecte-toi.",
   newPassword: "Nouveau mot de passe", currentPassword: "Mot de passe actuel",
   confirmPassword: "Confirme le nouveau mot de passe",
   gender: "Genre", genderFemale: "Femme", genderMale: "Homme",
@@ -2289,7 +2301,7 @@ Object.assign(I18N.fr, {
   antiBotLoadFailed: "La question anti-bot n'a pas pu se charger. Touche « Nouvelle question » et réessaie.",
   forgotPassword: "Mot de passe oublié ?",
   forgotTitle: "Mot de passe oublié ?",
-  forgotSub: "Entre ton nom d'utilisateur. Code envoyé par e-mail si l'envoi automatique est actif ; sinon émis par l'admin.",
+  forgotSub: "Entre ton nom d'utilisateur ou ton e-mail. Code envoyé par e-mail si l'envoi automatique est actif ; sinon émis par l'admin.",
   sendResetRequest: "Envoyer la demande",
   resetRequestSent: "Demande enregistrée. Si ce compte existe, son code arrive ou l'admin l'émettra.",
   haveResetCode: "J'ai un code",
@@ -2390,6 +2402,12 @@ Object.assign(I18N.zh, {
   signInTitle: "登入", signInBtn: "登入",
   registerTitle: "建立帳戶", registerBtn: "建立我嘅帳戶",
   username: "用戶名", password: "密碼",
+  usernameOrEmail: "用戶名或電郵",
+  authInvalid: "用戶名／電郵或密碼唔啱。",
+  authLocked: "失敗次數太多。請大約 {x} 分鐘後再試。",
+  authSessionExpired: "你嘅登入已經過期，請重新登入。",
+  authServerError: "而家登入唔到（連線或者伺服器問題）。請稍後再試。",
+  authSetupCodeRequired: "第一次喺呢度登入管理員帳戶，仲需要擁有者嘅首次設定碼（或者一次性恢復碼）。喺下面輸入再登入。",
   newPassword: "新密碼", currentPassword: "現時密碼",
   confirmPassword: "確認新密碼",
   gender: "性別", genderFemale: "女", genderMale: "男",
@@ -2404,7 +2422,7 @@ Object.assign(I18N.zh, {
   antiBotLoadFailed: "防機械人問題載入唔到。撳「換一條問題」再試啦。",
   forgotPassword: "忘記密碼？",
   forgotTitle: "忘記密碼？",
-  forgotSub: "輸入用戶名。如果自動電郵已開啟，代碼會寄到你電郵；否則由管理員發出。",
+  forgotSub: "輸入用戶名或電郵。如果自動電郵已開啟，代碼會寄到你電郵；否則由管理員發出。",
   sendResetRequest: "送出申請",
   resetRequestSent: "已記錄。如果帳戶存在，代碼會寄出，或者由管理員發出。",
   haveResetCode: "我有代碼",
@@ -8746,8 +8764,14 @@ function renderMusic(){
     refreshMeta();
   }
   /* Badges only: ids of songs with lyrics (tiny payload), so admin
-     lyrics changes show for everyone without reloading titles. */
-  function refreshPlaylistTracks(){
+     lyrics changes show for everyone without reloading titles.
+     Retried before giving up (Lam, 2027-01-02): right after a
+     deploy the first request can be slow or fail, and falling
+     back to the bundled snapshot alone made restored lyrics look
+     erased. Only after every attempt fails do the snapshot badges
+     stand in. */
+  function refreshPlaylistTracks(attempt){
+    attempt=attempt||0;
     return services.getLyricsVideoIds().then(function(res){
       var ids={},deleted={};
       (res.videoIds||[]).forEach(function(id){ ids[id]=true; });
@@ -8758,6 +8782,11 @@ function renderMusic(){
       });
       renderTrackList(false);
     }).catch(function(){
+      if(attempt<2){
+        return new Promise(function(resolve){
+          setTimeout(resolve,attempt?4000:1500);
+        }).then(function(){ return refreshPlaylistTracks(attempt+1); });
+      }
       /* Badge service unreachable (shared link): keep at least the
          hard-coded snapshot badges instead of none. */
       playlistTracks.forEach(function(tr){
@@ -11755,10 +11784,29 @@ function captchaOf(form){
     challengeAnswer: answer ? answer.value.trim() : "",
   };
 }
+/* Auth errors are always generic and localised (Lam, 2027-01-02):
+   the server sends stable codes (AUTH_INVALID_CREDENTIALS — same
+   whether the account exists or not — AUTH_LOCKED:<minutes>,
+   AUTH_SESSION_EXPIRED, AUTH_SETUP_CODE_REQUIRED); anything else,
+   including raw technical text (Cloudflare promise errors, failed
+   queries, network failures), becomes the generic server message.
+   Technical detail stays in the server log. */
+function authErrorText(err){
+  var raw = String((err && err.message) || err || "");
+  if(raw.indexOf("AUTH_INVALID_CREDENTIALS") >= 0) return t("authInvalid");
+  var locked = raw.match(/AUTH_LOCKED:(\d+)/);
+  if(locked) return t("authLocked", {x: locked[1]});
+  if(raw.indexOf("AUTH_SESSION_EXPIRED") >= 0)
+    return t("authSessionExpired");
+  if(raw.indexOf("AUTH_SETUP_CODE_REQUIRED") >= 0)
+    return t("authSetupCodeRequired");
+  return t("authServerError");
+}
 function formError(form, err, keepCaptcha){
   var el = form.querySelector(".form-error");
   if(el){
-    el.textContent = String((err && err.message) || err || "");
+    var raw = String((err && err.message) || err || "");
+    el.textContent = raw.indexOf("AUTH_") >= 0 ? authErrorText(err) : raw;
     el.hidden = !el.textContent;
   }
   /* Server errors consume the single-use challenge, so a fresh
@@ -11784,7 +11832,7 @@ function authFormsHTML(){
   if(authView==="signin"){
     html += '<form class="edit-form auth-form" id="signin-form"><h3>'
       +esc(t("signInTitle"))+"</h3>"
-      +'<label>'+esc(t("username"))+' *<input name="username" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
+      +'<label>'+esc(t("usernameOrEmail"))+' *<input name="username" required maxlength="200" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
       +'<label>'+esc(t("password"))+' *<input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>'
       +'<div id="signin-setup" hidden><label>'+esc(t("adminSetupCode"))
       +'<input name="setupCode" maxlength="60" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>'
@@ -11822,7 +11870,7 @@ function authFormsHTML(){
     html += '<form class="edit-form auth-form" id="forgot-form"><h3>'
       +esc(t("forgotTitle"))+"</h3>"
       +'<p class="form-note">'+esc(t("forgotSub"))+"</p>"
-      +'<label>'+esc(t("username"))+' *<input name="username" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
+      +'<label>'+esc(t("usernameOrEmail"))+' *<input name="username" required maxlength="200" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
       +'<p class="form-error" role="alert" hidden></p>'
       +'<p class="form-note" id="forgot-status" role="status"></p>'
       +'<div class="form-actions"><button class="btn primary" type="submit">'
@@ -11833,7 +11881,7 @@ function authFormsHTML(){
   } else if(authView==="resetcode"){
     html += '<form class="edit-form auth-form" id="resetcode-form"><h3>'
       +esc(t("resetWithCodeTitle"))+"</h3>"
-      +'<label>'+esc(t("username"))+' *<input name="username" required maxlength="40" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
+      +'<label>'+esc(t("usernameOrEmail"))+' *<input name="username" required maxlength="200" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>'
       +'<label>'+esc(t("resetCode"))+' *<input name="code" required maxlength="40" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>'
       +'<label>'+esc(t("newPassword"))+' *<input name="newPassword" type="password" required maxlength="200" autocomplete="new-password"></label>'
       +'<p class="form-note">'+esc(t("passwordRule"))+"</p>"
@@ -11858,9 +11906,12 @@ function bindAuthForms(el){
     var usernameInput = signin.querySelector("[name='username']");
     var setupBox = $("signin-setup");
     var syncSetup = function(){
-      if(setupBox)
-        setupBox.hidden =
-          usernameInput.value.trim().toLowerCase() !== "admin";
+      /* Shown for "admin" and for any email identifier (the admin
+         account can sign in by its email too). */
+      if(setupBox){
+        var v = usernameInput.value.trim().toLowerCase();
+        setupBox.hidden = v !== "admin" && v.indexOf("@") < 0;
+      }
     };
     usernameInput.addEventListener("input", syncSetup);
     syncSetup();
@@ -11874,7 +11925,12 @@ function bindAuthForms(el){
       }).then(function(res){
         services.setAuthToken(res.token);
         window.location.reload();
-      }).catch(function(err){ formError(signin, err); });
+      }).catch(function(err){
+        if(setupBox && String((err && err.message) || "")
+            .indexOf("AUTH_SETUP_CODE_REQUIRED") >= 0)
+          setupBox.hidden = false;
+        formError(signin, new Error(authErrorText(err)), true);
+      });
     });
     var forgotOpen = $("forgot-open");
     if(forgotOpen) forgotOpen.addEventListener("click", function(){
@@ -13564,7 +13620,8 @@ function buildBackupFile(serverBackup,chosen){
   if(!chosen.lessons){ backup.content.books=[]; backup.content.volumes=[];
     backup.content.lessons=[]; }
   if(!chosen.vocabulary) backup.content.vocabulary=[];
-  if(!chosen.lyrics) backup.content.lyrics=[];
+  if(!chosen.lyrics){ backup.content.lyrics=[];
+    backup.content.deletedLyrics=[]; }
   if(!chosen.extra) backup.extra={settings:{},culturalNotes:[]};
   if(!chosen.users) backup.users={profiles:[],admin:null,
     contactMessages:[],duels:[],friendships:[]};

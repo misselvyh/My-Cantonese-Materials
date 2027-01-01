@@ -45,7 +45,11 @@ describe("changelog EN/FR/zh-CN, essentials only", () => {
   });
 
   test("essentials are there in the three languages", () => {
-    const [latest, lyrics, launch] = CHANGELOG;
+    const [guard, latest, lyrics, launch] = CHANGELOG;
+    expect(guard!.date).toBe("2027-01-02");
+    expect(guard!.en.items.join(" ")).toContain("guarded at every update");
+    expect(guard!.fr.items.join(" ")).toContain("protégés à chaque mise à jour");
+    expect(guard!.zh.items.join(" ")).toContain("受到保护");
     expect(latest!.en.items.join(" ")).toContain("Duels");
     expect(latest!.fr.items.join(" ")).toContain("Duels");
     expect(latest!.zh.items.join(" ")).toContain("对决");
