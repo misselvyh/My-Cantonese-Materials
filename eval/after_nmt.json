@@ -1,0 +1,1788 @@
+{
+  "generatedAt": "2026-12-31T19:53:06.914Z",
+  "holdout": true,
+  "referenceLines": 40,
+  "translationMemorySegments": 4591,
+  "courseVocabEntries": 1712,
+  "lessons": 41,
+  "nmt": {
+    "status": "not_run",
+    "model": "onnx-community/HY-MT1.5-1.8B-ONNX (q4)",
+    "reason": "HY-MT was not run in this eval environment: @huggingface/transformers is not importable here (it conflicts with the artifact's reviewed package tree via sharp/detect-libc; the web app runs the same model on onnxruntime-web 1.31.1 + @huggingface/tokenizers in a Web Worker) and the ≈1.4 GB q4 model is click-downloaded per device, not present here. No NMT numbers were produced or invented; scores below are the no-NMT pipeline. Import error: Cannot find package '@huggingface/transformers' imported from ./eval/run.ts"
+  },
+  "aggregate": {
+    "lines": 40,
+    "chrF": {
+      "en": 0.3116,
+      "fr": 0.2464
+    },
+    "bleu4": {
+      "en": 0.0228,
+      "fr": 0.0116
+    },
+    "terminologyAccuracy": 1,
+    "terminology": {
+      "preserved": 20,
+      "total": 20
+    },
+    "residueRate": 0,
+    "lowConfidenceRate": 0,
+    "paths": {
+      "IMPROVED_RULES": 40
+    }
+  },
+  "byRegister": {
+    "poétique": {
+      "lines": 12,
+      "chrF": {
+        "en": 0.3193,
+        "fr": 0.2439
+      },
+      "bleu4": {
+        "en": 0.0126,
+        "fr": 0.0134
+      },
+      "terminologyAccuracy": 1,
+      "terminology": {
+        "preserved": 4,
+        "total": 4
+      },
+      "residueRate": 0,
+      "lowConfidenceRate": 0,
+      "paths": {
+        "IMPROVED_RULES": 12
+      }
+    },
+    "narratif": {
+      "lines": 20,
+      "chrF": {
+        "en": 0.2909,
+        "fr": 0.2371
+      },
+      "bleu4": {
+        "en": 0.0164,
+        "fr": 0.0068
+      },
+      "terminologyAccuracy": 1,
+      "terminology": {
+        "preserved": 12,
+        "total": 12
+      },
+      "residueRate": 0,
+      "lowConfidenceRate": 0,
+      "paths": {
+        "IMPROVED_RULES": 20
+      }
+    },
+    "familier": {
+      "lines": 8,
+      "chrF": {
+        "en": 0.3515,
+        "fr": 0.2735
+      },
+      "bleu4": {
+        "en": 0.0542,
+        "fr": 0.0208
+      },
+      "terminologyAccuracy": 1,
+      "terminology": {
+        "preserved": 4,
+        "total": 4
+      },
+      "residueRate": 0,
+      "lowConfidenceRate": 0,
+      "paths": {
+        "IMPROVED_RULES": 8
+      }
+    }
+  },
+  "proof": [
+    {
+      "source": "銀幕上那對伴侶",
+      "target": "en",
+      "translation": "On the screen that pair couple.",
+      "path": "PHRASE_TABLE",
+      "confidence": 0.97,
+      "provenance": {
+        "path": "PHRASE_TABLE",
+        "model": null,
+        "confidence": 0.97,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    },
+    {
+      "source": "橋段俗套我都竟有眼淚暗湧",
+      "target": "fr",
+      "translation": "Scene cliché j'aussi unexpectedly ai larmes well up.",
+      "path": "LOW_CONFIDENCE",
+      "confidence": 0.6642,
+      "provenance": {
+        "path": "LOW_CONFIDENCE",
+        "model": null,
+        "confidence": 0.6642,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    },
+    {
+      "source": "冷風憂鬱心吹",
+      "target": "en",
+      "translation": "A cold wind blows mournfully through my heart.",
+      "path": "TRANSLATION_MEMORY",
+      "confidence": 0.99,
+      "provenance": {
+        "path": "TRANSLATION_MEMORY",
+        "model": null,
+        "confidence": 0.99,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    },
+    {
+      "source": "刻我心扉",
+      "target": "en",
+      "translation": "Engraved on my heart.",
+      "path": "TRANSLATION_MEMORY",
+      "confidence": 0.99,
+      "provenance": {
+        "path": "TRANSLATION_MEMORY",
+        "model": null,
+        "confidence": 0.99,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    },
+    {
+      "source": "你一點一點成記憶",
+      "target": "en",
+      "translation": "You bit by bit become a memory.",
+      "path": "IMPROVED_RULES",
+      "confidence": 0.9675,
+      "provenance": {
+        "path": "IMPROVED_RULES",
+        "model": null,
+        "confidence": 0.9675,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    },
+    {
+      "source": "愛只因擁有方空虛",
+      "target": "en",
+      "translation": "Love, only because once possessed, feels empty.",
+      "path": "PHRASE_TABLE",
+      "confidence": 0.97,
+      "provenance": {
+        "path": "PHRASE_TABLE",
+        "model": null,
+        "confidence": 0.97,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "nmt": "not_run"
+      }
+    }
+  ],
+  "validation": {
+    "generatedAt": "2026-12-31T19:53:06.914Z",
+    "status": "not_run",
+    "reason": "model not downloaded on this device (state=not_installed, download error: model not downloaded in this eval environment (click-download per device in the web app; admin ?validate_nmt=1 forces it there)); traces below are the honest fallback pipeline, no NMT result is claimed",
+    "transformersJs": {
+      "required": "4.2.0",
+      "installed": null,
+      "satisfies": false,
+      "error": "not installed: @huggingface/transformers ^4.2.0 / 4.2.0 / latest cannot be added to this artifact's reviewed package tree (detect-libc and @huggingface/tokenizers version conflicts, verified 2026-12-31); HY-MT1.5 q4 runs directly on onnxruntime-web 1.31.1 + @huggingface/tokenizers instead"
+    },
+    "runtime": "onnxruntime-web 1.31.1 + @huggingface/tokenizers 0.3.0 (Web Worker, WebGPU or WASM)",
+    "webgpu": {
+      "available": false,
+      "adapter": false,
+      "device": "wasm",
+      "error": "WebGPU not available (navigator.gpu missing) — falling back to WASM"
+    },
+    "model": {
+      "repo": "onnx-community/HY-MT1.5-1.8B-ONNX",
+      "state": "not_installed",
+      "downloadedBytes": 0,
+      "downloadedAt": null
+    },
+    "cases": [
+      {
+        "source": "銀幕上那對伴侶",
+        "target": "en",
+        "expectedPath": "NMT",
+        "translation": "On the screen that pair couple.",
+        "path": "PHRASE_TABLE",
+        "model": null,
+        "confidence": 0.9699999999999999,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "device": null,
+        "nmt_error": "not_installed",
+        "checks": {
+          "expectedPath": false,
+          "noCjkResidue": true,
+          "noBannedGloss": true,
+          "notWellUpAlone": true,
+          "nonEmpty": true,
+          "modelIsHyMt": false,
+          "confidenceExposed": true,
+          "elapsedMsExposed": false,
+          "downloadedBytesReal": false
+        },
+        "passed": false
+      },
+      {
+        "source": "橋段俗套我都竟有眼淚暗湧",
+        "target": "fr",
+        "expectedPath": "NMT",
+        "translation": "Scene cliché j'aussi unexpectedly ai larmes well up.",
+        "path": "LOW_CONFIDENCE",
+        "model": null,
+        "confidence": 0.6641666666666666,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "device": null,
+        "nmt_error": "not_installed",
+        "checks": {
+          "expectedPath": false,
+          "noCjkResidue": true,
+          "noBannedGloss": true,
+          "notWellUpAlone": true,
+          "nonEmpty": true,
+          "modelIsHyMt": false,
+          "confidenceExposed": true,
+          "elapsedMsExposed": false,
+          "downloadedBytesReal": false
+        },
+        "passed": false
+      },
+      {
+        "source": "替那一雙主角無緣而肉痛",
+        "target": "fr",
+        "expectedPath": "NMT",
+        "translation": "Replace ce un protagonist no way et viande ache.",
+        "path": "LOW_CONFIDENCE",
+        "model": null,
+        "confidence": 0.5827272727272728,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "device": null,
+        "nmt_error": "not_installed",
+        "checks": {
+          "expectedPath": false,
+          "noCjkResidue": true,
+          "noBannedGloss": true,
+          "notWellUpAlone": true,
+          "nonEmpty": true,
+          "modelIsHyMt": false,
+          "confidenceExposed": true,
+          "elapsedMsExposed": false,
+          "downloadedBytesReal": false
+        },
+        "passed": false
+      },
+      {
+        "source": "心扉",
+        "target": "en",
+        "expectedPath": "TRANSLATION_MEMORY",
+        "translation": "The depths of my heart.",
+        "path": "TRANSLATION_MEMORY",
+        "model": null,
+        "confidence": 0.99,
+        "elapsed_ms": 0,
+        "downloaded_bytes": 0,
+        "device": null,
+        "nmt_error": "",
+        "checks": {
+          "expectedPath": true,
+          "noCjkResidue": true,
+          "noBannedGloss": true,
+          "notWellUpAlone": true,
+          "nonEmpty": true
+        },
+        "passed": true
+      }
+    ]
+  },
+  "rows": [
+    {
+      "id": "PfMwxbrTxfY:0",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "收聽內心抖顫聲波 發送 SOS 暗號",
+      "jyutping": "sau¹ ting¹ noi⁶ sam¹ dau² zin³ sing¹ bo¹ faat³ sung³ SOS am³ hou⁶",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.757,
+      "elapsed_ms": 8,
+      "output": {
+        "en": "Listen to heart tremble tremble sound wave transmit SOS secret signal.",
+        "fr": "Listen to for intérieur tremble tremble sound wave transmit SOS signal secret."
+      },
+      "reference": {
+        "en": "Listening to the trembling waves from your heart, sending out an SOS signal",
+        "fr": "Je capte les ondes tremblantes du fond de ton cœur : il envoie un signal SOS."
+      },
+      "chrF": {
+        "en": 0.344,
+        "fr": 0.2822
+      },
+      "bleu4": {
+        "en": 0.0036,
+        "fr": 0.0027
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:1",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "我能夠帶補給空降你心窩",
+      "jyutping": "ngo⁵ nang⁴ gau³ daai³ bou² kap¹ hung¹ gong³ nei⁵ sam¹ wo¹",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.892,
+      "elapsed_ms": 2,
+      "output": {
+        "en": "I can bring supplies airdrop you heart.",
+        "fr": "Je pouvoir apporter ravitaillement airdrop tu heart."
+      },
+      "reference": {
+        "en": "I can parachute in with supplies, landing in your heart",
+        "fr": "Je peux t’apporter des vivres en les parachutant au fond de ton cœur."
+      },
+      "chrF": {
+        "en": 0.3016,
+        "fr": 0.2358
+      },
+      "bleu4": {
+        "en": 0.0152,
+        "fr": 0.0024
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:3",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "現況兩份分擔徬徨不安",
+      "jyutping": "jin⁶ fong³ loeng⁵ fan⁶ fan¹ daam¹ pong⁴ wong⁴ bat¹ on¹",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.798,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "The current situation two for gifts share anxious and at a loss unpeaceful.",
+        "fr": "The current situation deux pour les cadeaux partager une charge désemparé unpeaceful."
+      },
+      "reference": {
+        "en": "Let's split the anxiety and unease of this moment between the two of us",
+        "fr": "Dans les circonstances actuelles, partageons à deux l’égarement et l’anxiété."
+      },
+      "chrF": {
+        "en": 0.2026,
+        "fr": 0.2293
+      },
+      "bleu4": {
+        "en": 0.0033,
+        "fr": 0.0029
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:4",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "傷心假使抹不走 就讓淚滴找一個出口",
+      "jyutping": "soeng¹ sam¹ gaa² sai² mut³ bat¹ zau² zau⁶ joeng⁶ leoi⁶ dik⁶ zaau² jat¹ go³ ceot¹ hau²",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.796,
+      "elapsed_ms": 2,
+      "output": {
+        "en": "Heartbroken if wipe don't walk then / just yield teardrop looks for one exit.",
+        "fr": "Le cœur brisé si wipe ne marche pas alors yield teardrop cherche un exit."
+      },
+      "reference": {
+        "en": "If sadness cannot be wiped away, let your tears find an outlet",
+        "fr": "Si ce chagrin ne peut s’effacer, laisse tes larmes trouver une issue."
+      },
+      "chrF": {
+        "en": 0.195,
+        "fr": 0.1635
+      },
+      "bleu4": {
+        "en": 0.0024,
+        "fr": 0.0029
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:6",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "慢慢地緊握我的手 你也不需找理由",
+      "jyutping": "maan⁶ maan⁶ dei⁶ gan² aak³ ngo⁵ dik¹ sau² nei⁵ jaa⁵ bat¹ seoi¹ zaau² lei⁵ jau⁴",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.796,
+      "elapsed_ms": 2,
+      "output": {
+        "en": "Slowly -ly hold firmly my hand you also no require look for reason.",
+        "fr": "Lentement -ly serrer fermement mon main tu aussi pas de require cherche raison."
+      },
+      "reference": {
+        "en": "Slowly clasp my hand tightly; you don't need to find a reason either",
+        "fr": "Serre lentement ma main bien fort ; tu n’as pas non plus besoin de chercher de raison."
+      },
+      "chrF": {
+        "en": 0.2692,
+        "fr": 0.3983
+      },
+      "bleu4": {
+        "en": 0.012,
+        "fr": 0.0085
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "慢慢",
+            "gloss": "slowly",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:7",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "我倆停留在這 靜聽分秒悄悄渡過",
+      "jyutping": "ngo⁵ loeng⁵ ting⁴ lau⁴ zoi⁶ ze² zing⁶ ting¹ fan¹ miu⁵ ciu³ ciu³ dou⁶ gwo³",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.711,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "I two remain at / in this still listen to minute second quiet cross over.",
+        "fr": "Je deux remain à ceci encore entends minute second quiet cross over."
+      },
+      "reference": {
+        "en": "The two of us stay here, quietly listening as the minutes and seconds slip by",
+        "fr": "Restons ici tous les deux, à écouter en silence les minutes et les secondes s’écouler doucement."
+      },
+      "chrF": {
+        "en": 0.3205,
+        "fr": 0.2601
+      },
+      "bleu4": {
+        "en": 0.0022,
+        "fr": 0.0021
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:9",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "任時針偷偷經過 沒太多重要事",
+      "jyutping": "jam⁶ si⁴ zam¹ tau¹ tau¹ ging¹ gwo³ mut⁶ taai³ do¹ zung⁶ jiu³ si⁶",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.817,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "No matter how hour hand stealthily pass by have not too much important matter.",
+        "fr": "Peu importe hour hand stealthily passer have not trop beaucoup important affaire."
+      },
+      "reference": {
+        "en": "Let the clock hands slip quietly by; not much really matters",
+        "fr": "Laisse l’aiguille des heures passer en douce ; il n’y a pas grand-chose d’important."
+      },
+      "chrF": {
+        "en": 0.2628,
+        "fr": 0.254
+      },
+      "bleu4": {
+        "en": 0.0031,
+        "fr": 0.002
+      },
+      "terminology": {
+        "preserved": 2,
+        "total": 2,
+        "terms": [
+          {
+            "chars": "經過",
+            "gloss": "pass by",
+            "preserved": true
+          },
+          {
+            "chars": "重要",
+            "gloss": "important",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:11",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "別怕 吸口氣再開始",
+      "jyutping": "bit⁶ paa³ kap¹ hau² hei³ zoi³ hoi¹ ci²",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.831,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "No be afraid of breathe tone again begins.",
+        "fr": "Pas d'avoir peur de breathe tone encore commence."
+      },
+      "reference": {
+        "en": "Don't be afraid; take a breath and begin again",
+        "fr": "N'aie pas peur : respire un coup et recommence."
+      },
+      "chrF": {
+        "en": 0.4195,
+        "fr": 0.3685
+      },
+      "bleu4": {
+        "en": 0.0159,
+        "fr": 0.005
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "開始",
+            "gloss": "begin",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:14",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "靜靜地靠在你左右 你也不必找理由",
+      "jyutping": "zing⁶ zing⁶ dei⁶ kaau³ zoi⁶ nei⁵ zo² jau⁶ nei⁵ jaa⁵ bat¹ bit¹ zaau² lei⁵ jau⁴",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.799,
+      "elapsed_ms": 4,
+      "output": {
+        "en": "Quietly -ly trust at / in you approximately you also need not look for reason.",
+        "fr": "Tranquillement -ly trust à tu environ tu aussi need not cherches raison."
+      },
+      "reference": {
+        "en": "Quietly staying by your side; you don't need to find a reason either",
+        "fr": "Je reste en silence à tes côtés ; tu n'as pas besoin de chercher de raison."
+      },
+      "chrF": {
+        "en": 0.2957,
+        "fr": 0.2628
+      },
+      "bleu4": {
+        "en": 0.0031,
+        "fr": 0.0091
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "左右",
+            "gloss": "approximately",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:15",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "我倆停留在這 靜看星河遠遠默禱",
+      "jyutping": "ngo⁵ loeng⁵ ting⁴ lau⁴ zoi⁶ ze² zing⁶ hon³ sing¹ ho⁴ jyun⁵ jyun⁵ mak⁶ tou²",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.737,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "I two remain at / in this still look galaxy far far silent prayer.",
+        "fr": "Je deux remain à ceci encore regarde galaxy loin loin silent prayer."
+      },
+      "reference": {
+        "en": "The two of us stay here, quietly watching the galaxy and silently praying from afar",
+        "fr": "Restons ici tous les deux, regardons en silence la Voie lactée et prions au loin."
+      },
+      "chrF": {
+        "en": 0.2573,
+        "fr": 0.2581
+      },
+      "bleu4": {
+        "en": 0.0026,
+        "fr": 0.0027
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:16",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "星光請指引問號 天光請引路",
+      "jyutping": "sing¹ gwong¹ cing² zi² jan⁵ man⁶ hou⁶ tin¹ gwong¹ cing² jan⁵ lou⁶",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.772,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Starlight invite guide ask number day bright invite guide.",
+        "fr": "Lumière des étoiles inviter guide demander nombre jour lumineux inviter guide."
+      },
+      "reference": {
+        "en": "Starlight, please guide my questions; daylight, please show me the way",
+        "fr": "Lumière des étoiles, éclaire nos questions ; lumière du jour, guide nos pas."
+      },
+      "chrF": {
+        "en": 0.2685,
+        "fr": 0.3754
+      },
+      "bleu4": {
+        "en": 0.003,
+        "fr": 0.0405
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:17",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "電光隕石相依過夜晚 有我的肩給你靠倚",
+      "jyutping": "din⁶ gwong¹ wan⁵ sek⁶ soeng¹ ji¹ gwo³ je⁶ maan⁵ jau⁵ ngo⁵ dik¹ gin¹ kap¹ nei⁵ kaau³ ji²",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.762,
+      "elapsed_ms": 2,
+      "output": {
+        "en": "Glossy finish meteorite be interdependent night has my shoulder to you trust lean on.",
+        "fr": "Glossy finish meteorite be interdependent nuit a mon shoulder to tu trust lean on."
+      },
+      "reference": {
+        "en": "Lightning and meteors keep each other company through the night; you have my shoulder to lean on",
+        "fr": "Sous les éclairs et les météorites, serrés l'un contre l'autre, passons la nuit ; mon épaule est là pour te soutenir."
+      },
+      "chrF": {
+        "en": 0.349,
+        "fr": 0.1836
+      },
+      "bleu4": {
+        "en": 0.0413,
+        "fr": 0.0017
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "夜晚",
+            "gloss": "night",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:19",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "不怕我把温柔全都給你 夠力再出走",
+      "jyutping": "bat¹ paa³ ngo⁵ baa² wan¹ jau⁴ cyun⁴ dou¹ kap¹ nei⁵ gau³ lik⁶ zoi³ ceot¹ zau²",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.79,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "No be afraid of I hold gentle and soft all to you enough strength again leave home.",
+        "fr": "Pas d'avoir peur de j'hold gentle and soft tout to tu assez force encore leave home."
+      },
+      "reference": {
+        "en": "Don't be afraid; I'll give you all my tenderness, enough strength to set out again",
+        "fr": "Ne crains rien : je te donnerai toute ma tendresse, de quoi retrouver la force de t'enfuir à nouveau."
+      },
+      "chrF": {
+        "en": 0.3907,
+        "fr": 0.1799
+      },
+      "bleu4": {
+        "en": 0.0122,
+        "fr": 0.0021
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "PfMwxbrTxfY:21",
+      "song": "雷同二友《Over Over》Official MV",
+      "source": "我會陪伴着你 任那星語悄悄略過",
+      "jyutping": "ngo⁵ wui⁵ pui⁴ bun⁶ zoek⁶ nei⁵ jam⁶ naa⁵ sing¹ jyu⁵ ciu³ ciu³ loek⁶ gwo³",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.819,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "I will accompany wear you no matter how that star dialect quiet skip.",
+        "fr": "Je vais accompagner porter tu peu importe ce star dialect quiet skip."
+      },
+      "reference": {
+        "en": "I will stay with you, as the stars' whispers quietly drift past",
+        "fr": "Je resterai à tes côtés, laissant les murmures des étoiles passer doucement."
+      },
+      "chrF": {
+        "en": 0.2363,
+        "fr": 0.1607
+      },
+      "bleu4": {
+        "en": 0.0106,
+        "fr": 0.003
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:0",
+      "song": "A little self dialogue",
+      "source": "收音機裏 聽我的聲線",
+      "jyutping": "sau¹ jam¹ gei¹ leoi⁵ teng¹ ngo⁵ dik¹ sing¹ sin³",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.922,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Radio in listens to my voice.",
+        "fr": "Poste de radio dans entend mon voix."
+      },
+      "reference": {
+        "en": "Hear my voice on the radio.",
+        "fr": "Écoute ma voix à la radio."
+      },
+      "chrF": {
+        "en": 0.3356,
+        "fr": 0.245
+      },
+      "bleu4": {
+        "en": 0.0263,
+        "fr": 0.0065
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:1",
+      "song": "A little self dialogue",
+      "source": "漸漸泛起一串思念",
+      "jyutping": "zim⁶ zim⁶ faan³ hei² jat¹ cyun³ si¹ nim⁶",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.836,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Gradually appear one skewer long for.",
+        "fr": "Peu à peu appear un skewer nostalgie."
+      },
+      "reference": {
+        "en": "Gradually, a thread of longing wells up.",
+        "fr": "Peu à peu monte un flot de nostalgie."
+      },
+      "chrF": {
+        "en": 0.3275,
+        "fr": 0.455
+      },
+      "bleu4": {
+        "en": 0.0052,
+        "fr": 0.09
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:3",
+      "song": "A little self dialogue",
+      "source": "凝望家中鏡子內的笑臉",
+      "jyutping": "jing⁴ mong⁶ gaa¹ zung¹ geng³ zi² noi⁶ dik¹ siu³ lim⁵",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.73,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Gaze at home China mirror smiling face of inside.",
+        "fr": "Gaze at maison Chine mirror smiling face d'à l'intérieur."
+      },
+      "reference": {
+        "en": "Gazing at the smiling face in the mirror at home.",
+        "fr": "Je contemple le visage souriant dans le miroir, à la maison."
+      },
+      "chrF": {
+        "en": 0.4812,
+        "fr": 0.2144
+      },
+      "bleu4": {
+        "en": 0.02,
+        "fr": 0.0033
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:4",
+      "song": "A little self dialogue",
+      "source": "這幾千天你過得好嗎？",
+      "jyutping": "ze³ gei² cin¹ tin¹ nei⁵ gwo³ dak¹ hou² maa³?",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.788,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "This several thousand day you OK very ？?",
+        "fr": "Ceci several thousand jour tu OK très ？?"
+      },
+      "reference": {
+        "en": "These past few thousand days, have you been doing well?",
+        "fr": "Comment as-tu vécu ces milliers de jours ?"
+      },
+      "chrF": {
+        "en": 0.2877,
+        "fr": 0.1607
+      },
+      "bleu4": {
+        "en": 0.004,
+        "fr": 0.0043
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:6",
+      "song": "A little self dialogue",
+      "source": "天色很好卻有所牽掛",
+      "jyutping": "tin¹ sik¹ han² hou² koek³ jau⁵ so² hin¹ gwaa³",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.757,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Weather very very but somewhat cares.",
+        "fr": "Temps very très mais somewhat se soucie."
+      },
+      "reference": {
+        "en": "The weather is lovely, yet something still weighs on the mind.",
+        "fr": "Le ciel est très beau, mais une préoccupation demeure."
+      },
+      "chrF": {
+        "en": 0.1745,
+        "fr": 0.1747
+      },
+      "bleu4": {
+        "en": 0.003,
+        "fr": 0.0045
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:7",
+      "song": "A little self dialogue",
+      "source": "來吧展開這一場小對話",
+      "jyutping": "loi⁴ baa⁶ zin² hoi¹ ze³ jat¹ coeng⁴ siu² deoi³ waa⁶",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.7,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Come unfold this one threshing floor small for / to say.",
+        "fr": "Vient unfold ceci un threshing floor small pour dit."
+      },
+      "reference": {
+        "en": "Come on, let's start this little conversation.",
+        "fr": "Allez, entamons cette petite conversation."
+      },
+      "chrF": {
+        "en": 0.1886,
+        "fr": 0.1456
+      },
+      "bleu4": {
+        "en": 0.004,
+        "fr": 0.0038
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:11",
+      "song": "A little self dialogue",
+      "source": "無非 假裝不重要",
+      "jyutping": "mou⁴ fei¹ gaa² zong¹ bat¹ zung⁶ jiu³",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.873,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Only pretend no important.",
+        "fr": "Seulement pretend pas d'important."
+      },
+      "reference": {
+        "en": "It's nothing more than pretending it doesn't matter.",
+        "fr": "Ce n'est que prétendre que cela n'a pas d'importance."
+      },
+      "chrF": {
+        "en": 0.1782,
+        "fr": 0.3592
+      },
+      "bleu4": {
+        "en": 0.0043,
+        "fr": 0.0042
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "重要",
+            "gloss": "important",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:13",
+      "song": "A little self dialogue",
+      "source": "如若 是快樂 怎麼哭了？",
+      "jyutping": "jyu⁴ joek⁶ si⁶ faai³ lok⁶ zam² mo¹ huk¹ liu⁵?",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.809,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "If is happy how? cried ？?",
+        "fr": "Si est heureux how ? a pleuré ？?"
+      },
+      "reference": {
+        "en": "If you're happy, why did you cry?",
+        "fr": "Si c'est le bonheur, pourquoi pleures-tu ?"
+      },
+      "chrF": {
+        "en": 0.1885,
+        "fr": 0.2086
+      },
+      "bleu4": {
+        "en": 0.0057,
+        "fr": 0.0051
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:15",
+      "song": "A little self dialogue",
+      "source": "能否 找到你心跳？",
+      "jyutping": "nang⁴ fau² zaau² dou² nei⁵ sam¹ tiu³?",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.836,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Whether one can find you heartbeat ？?",
+        "fr": "Whether one can find tu battement de cœur ？?"
+      },
+      "reference": {
+        "en": "Can you find your heartbeat?",
+        "fr": "Peut-on retrouver les battements de ton cœur ?"
+      },
+      "chrF": {
+        "en": 0.5115,
+        "fr": 0.3025
+      },
+      "bleu4": {
+        "en": 0.0074,
+        "fr": 0.0049
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:19",
+      "song": "A little self dialogue",
+      "source": "問句問太多 也是無聊…",
+      "jyutping": "man⁶ geoi³ man⁶ taai³ do¹ jaa⁵ si⁶ mou⁴ liu⁴…",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.859,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Ask ask too much also is bored …",
+        "fr": "Demander demander trop beaucoup aussi est bored …"
+      },
+      "reference": {
+        "en": "Asking too many questions is pointless too…",
+        "fr": "Trop de questions, c'est aussi vain…"
+      },
+      "chrF": {
+        "en": 0.142,
+        "fr": 0.2005
+      },
+      "bleu4": {
+        "en": 0.0059,
+        "fr": 0.0059
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:22",
+      "song": "A little self dialogue",
+      "source": "遺憾在半路怎麼收尾？",
+      "jyutping": "wai⁴ ham⁶ zoi⁶ bun³ lou⁶ zam² mo¹ sau¹ mei⁵?",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.814,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Regret at / in halfway how? finish ？?",
+        "fr": "Regret à halfway how ? finish ？?"
+      },
+      "reference": {
+        "en": "Halfway along, how do you wrap up regret?",
+        "fr": "Comment mettre un point final à un regret à mi-chemin ?"
+      },
+      "chrF": {
+        "en": 0.2356,
+        "fr": 0.1418
+      },
+      "bleu4": {
+        "en": 0.0053,
+        "fr": 0.0142
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:25",
+      "song": "A little self dialogue",
+      "source": "遙遠 美夢封存哪地？",
+      "jyutping": "jiu⁴ jyun⁵ mei⁵ mung⁶ fung¹ cyun⁴ naa⁵ dei⁶?",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.669,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Distant beautiful dreams sequester how -ly ？?",
+        "fr": "Distant beau rêve sequester comment -ly ？?"
+      },
+      "reference": {
+        "en": "Where are those distant sweet dreams sealed away?",
+        "fr": "Où les beaux rêves lointains sont-ils scellés ?"
+      },
+      "chrF": {
+        "en": 0.2967,
+        "fr": 0.1998
+      },
+      "bleu4": {
+        "en": 0.0057,
+        "fr": 0.0049
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "SbBNNdCLpNI:33",
+      "song": "A little self dialogue",
+      "source": "因我未老",
+      "jyutping": "jan¹ ngo⁵ mei⁶ lou⁵",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.925,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Because I no old.",
+        "fr": "Parce que je pas d'âgé."
+      },
+      "reference": {
+        "en": "Because I'm not old yet.",
+        "fr": "Car je n'ai pas encore vieilli."
+      },
+      "chrF": {
+        "en": 0.4213,
+        "fr": 0.1169
+      },
+      "bleu4": {
+        "en": 0.0103,
+        "fr": 0.0081
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:1",
+      "song": "隨時隨地",
+      "source": "在人前不多說話 避免窺探",
+      "jyutping": "zoi⁶ jan⁴ cin⁴ bat¹ do¹ syut³ waa⁶ bei⁶ min⁵ kwai¹ taam³",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.775,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "At / in person front no much speak avert snoop.",
+        "fr": "À personne front pas de beaucoup speak éviter snoop."
+      },
+      "reference": {
+        "en": "In front of others I say little, to avoid prying",
+        "fr": "En public, parler peu, pour éviter les regards indiscrets"
+      },
+      "chrF": {
+        "en": 0.1982,
+        "fr": 0.1801
+      },
+      "bleu4": {
+        "en": 0.004,
+        "fr": 0.0034
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:2",
+      "song": "隨時隨地",
+      "source": "有時來一點高冷 裝作很平淡",
+      "jyutping": "jau⁵ si⁴ loi⁴ jat¹ dim² gou¹ laang⁵ zong¹ zok³ han² ping⁴ daam⁶",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.795,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Sometimes comes a little coolly aloof and distant pretend very flat.",
+        "fr": "Parfois vient un peu coolly aloof and distant pretend very flat."
+      },
+      "reference": {
+        "en": "Sometimes I act a bit aloof and cold, pretending to be very indifferent",
+        "fr": "Parfois, prendre un air distant, feindre une grande indifférence"
+      },
+      "chrF": {
+        "en": 0.3877,
+        "fr": 0.2703
+      },
+      "bleu4": {
+        "en": 0.0121,
+        "fr": 0.004
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "有時",
+            "gloss": "sometimes",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:4",
+      "song": "隨時隨地",
+      "source": "待有點空閑 喝幾杯清談",
+      "jyutping": "doi⁶ jau⁵ dim² hung¹ haan⁴ hot³ gei² bui¹ cing¹ taam⁴",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.69,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "How stay has empty enclosure drinks quite cup light intellectual conversation.",
+        "fr": "Comment stay a temps libre boit assez tasse light intellectual conversation."
+      },
+      "reference": {
+        "en": "When I have a little free time, I'll have a few drinks and chat idly",
+        "fr": "Quand j'aurai un peu de temps libre, boire quelques verres en discutant tranquillement"
+      },
+      "chrF": {
+        "en": 0.2022,
+        "fr": 0.2366
+      },
+      "bleu4": {
+        "en": 0.0022,
+        "fr": 0.0097
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:7",
+      "song": "隨時隨地",
+      "source": "我們靠得這麼近 配對角色不詳",
+      "jyutping": "ngo⁵ mun⁴ kaau³ dak¹ ze⁵ mo¹ kan⁵ pui³ deoi³ gok³ sik¹ bat¹ coeng⁴",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.769,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "We trust OK so near mate role not in detail.",
+        "fr": "Nous trust OK donc près mate role not in detail."
+      },
+      "reference": {
+        "en": "We're so close, yet what we are to each other is undefined",
+        "fr": "Nous sommes si proches, sans savoir quel rôle nous jouons l'un pour l'autre"
+      },
+      "chrF": {
+        "en": 0.1622,
+        "fr": 0.133
+      },
+      "bleu4": {
+        "en": 0.0033,
+        "fr": 0.0026
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:11",
+      "song": "隨時隨地",
+      "source": "隨時可以走 隨時做盟友",
+      "jyutping": "ceoi⁴ si⁴ ho² ji⁵ zau² ceoi⁴ si⁴ zou⁶ mang⁴ jau⁵",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.912,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "An at any time can walk at any time does ally.",
+        "fr": "Un à tout moment peut marcher à tout moment fait allié."
+      },
+      "reference": {
+        "en": "Free to leave at any time, allies at any time",
+        "fr": "À tout moment, je peux partir ; à tout moment, être ton allié."
+      },
+      "chrF": {
+        "en": 0.4497,
+        "fr": 0.4672
+      },
+      "bleu4": {
+        "en": 0.0798,
+        "fr": 0.065
+      },
+      "terminology": {
+        "preserved": 2,
+        "total": 2,
+        "terms": [
+          {
+            "chars": "隨時",
+            "gloss": "at any time",
+            "preserved": true
+          },
+          {
+            "chars": "可以",
+            "gloss": "can",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:12",
+      "song": "隨時隨地",
+      "source": "隨時在乎你 隨時可放手",
+      "jyutping": "ceoi⁴ si⁴ zoi⁶ fu⁴ nei⁵ ceoi⁴ si⁴ ho² fong³ sau²",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.9,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "At any time rest with you at any time can let go.",
+        "fr": "À tout moment tenir à tu à tout moment peux lâcher prise."
+      },
+      "reference": {
+        "en": "Care about you at any time, let go at any time",
+        "fr": "À tout moment, tenir à toi ; à tout moment, te laisser partir."
+      },
+      "chrF": {
+        "en": 0.5329,
+        "fr": 0.5048
+      },
+      "bleu4": {
+        "en": 0.3127,
+        "fr": 0.0676
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "隨時",
+            "gloss": "at any time",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:14",
+      "song": "隨時隨地",
+      "source": "毋須捉緊以後",
+      "jyutping": "mou⁴ seoi¹ zuk¹ gan² ji⁵ hau⁶",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.868,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "No need to clutch afterwards.",
+        "fr": "No need to clutch plus tard."
+      },
+      "reference": {
+        "en": "No need to cling tightly to the future",
+        "fr": "Pas besoin de s'accrocher à l'avenir."
+      },
+      "chrF": {
+        "en": 0.3168,
+        "fr": 0.0887
+      },
+      "bleu4": {
+        "en": 0.0816,
+        "fr": 0.0059
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:15",
+      "song": "隨時隨地",
+      "source": "遇上你這一種朋友 隨時隨地感受",
+      "jyutping": "jyu⁶ soeng⁵ nei⁵ ze⁵ jat¹ zung² pang⁴ jau⁵ ceoi⁴ si⁴ ceoi⁴ dei⁶ gam² sau⁶",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.886,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Come across you this a type of friend anytime, anywhere feel.",
+        "fr": "Come across tu ceci un type d'ami à tout moment, partout sentir."
+      },
+      "reference": {
+        "en": "Meeting a friend like you, I can feel it anytime, anywhere",
+        "fr": "Rencontrer un ami comme toi, et le ressentir partout, à tout moment."
+      },
+      "chrF": {
+        "en": 0.4499,
+        "fr": 0.3911
+      },
+      "bleu4": {
+        "en": 0.0536,
+        "fr": 0.0459
+      },
+      "terminology": {
+        "preserved": 4,
+        "total": 4,
+        "terms": [
+          {
+            "chars": "隨時",
+            "gloss": "at any time",
+            "preserved": true
+          },
+          {
+            "chars": "感受",
+            "gloss": "feel",
+            "preserved": true
+          },
+          {
+            "chars": "一種",
+            "gloss": "a type of",
+            "preserved": true
+          },
+          {
+            "chars": "朋友",
+            "gloss": "friend",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:16",
+      "song": "隨時隨地",
+      "source": "靈魂隨地散落 必須看透",
+      "jyutping": "ling⁴ wan⁴ ceoi⁴ dei⁶ saan³ lok⁶ bit¹ seoi¹ hon³ tau³",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.868,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Soul everywhere scattered must understand thoroughly.",
+        "fr": "Âme partout scattered devoir understand thoroughly."
+      },
+      "reference": {
+        "en": "Souls scattered everywhere must see through it all",
+        "fr": "L'âme se disperse partout ; il faut voir clair jusqu'au bout."
+      },
+      "chrF": {
+        "en": 0.5089,
+        "fr": 0.2325
+      },
+      "bleu4": {
+        "en": 0.0067,
+        "fr": 0.0034
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:28",
+      "song": "隨時隨地",
+      "source": "隨時隨地散開 因此可以分開繼續走",
+      "jyutping": "ceoi⁴ si⁴ ceoi⁴ dei⁶ saan³ hoi¹ jan¹ ci² ho² ji⁵ fan¹ hoi¹ gai³ zuk⁶ zau²",
+      "register": "poétique",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.867,
+      "elapsed_ms": 0,
+      "output": {
+        "en": "Anytime, anywhere separate thus separate can continue walks.",
+        "fr": "À tout moment, partout separate thus separate peut continuer marche."
+      },
+      "reference": {
+        "en": "Scattering anytime, anywhere, so we can part and keep walking on",
+        "fr": "On peut se disperser n’importe quand, n’importe où ; on peut donc se séparer et continuer son chemin."
+      },
+      "chrF": {
+        "en": 0.3933,
+        "fr": 0.2272
+      },
+      "bleu4": {
+        "en": 0.0469,
+        "fr": 0.0016
+      },
+      "terminology": {
+        "preserved": 3,
+        "total": 3,
+        "terms": [
+          {
+            "chars": "隨時",
+            "gloss": "at any time",
+            "preserved": true
+          },
+          {
+            "chars": "繼續",
+            "gloss": "continue",
+            "preserved": true
+          },
+          {
+            "chars": "可以",
+            "gloss": "can",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:30",
+      "song": "隨時隨地",
+      "source": "亦不須借口 陪陪我就夠",
+      "jyutping": "jik⁶ bat¹ seoi¹ ze³ hau² pui⁴ pui⁴ ngo⁵ zau⁶ gau³",
+      "register": "familier",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.71,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Also no must excuse accompany accompany I then / just enough.",
+        "fr": "Aussi pas de must excuse accompany accompany j'alors assez."
+      },
+      "reference": {
+        "en": "No excuse is needed either; just keeping me company is enough",
+        "fr": "Pas besoin non plus d’excuse : tiens-moi simplement compagnie, cela suffit."
+      },
+      "chrF": {
+        "en": 0.3098,
+        "fr": 0.1877
+      },
+      "bleu4": {
+        "en": 0.0043,
+        "fr": 0.003
+      },
+      "terminology": {
+        "preserved": 0,
+        "total": 0,
+        "terms": []
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:34",
+      "song": "隨時隨地",
+      "source": "遇上你這種好朋友 誰要為誰等候",
+      "jyutping": "jyu⁶ soeng⁵ nei⁵ ze⁵ zung² hou² pang⁴ jau⁵ seoi⁴ jiu³ wai⁶ seoi⁴ dang² hau⁶",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.829,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Come across you this kind of very friend who for who want to wait.",
+        "fr": "Come across tu this kind of très ami qui pour qui veux attendre."
+      },
+      "reference": {
+        "en": "Meeting a good friend like you, who needs to wait for whom?",
+        "fr": "Quand on rencontre un aussi bon ami que toi, qui doit attendre qui ?"
+      },
+      "chrF": {
+        "en": 0.318,
+        "fr": 0.2663
+      },
+      "bleu4": {
+        "en": 0.0117,
+        "fr": 0.0033
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "朋友",
+            "gloss": "friend",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    },
+    {
+      "id": "jRLMxcdoDy4:36",
+      "song": "隨時隨地",
+      "source": "隨時隨地想起 都可當擁有",
+      "jyutping": "ceoi⁴ si⁴ ceoi⁴ dei⁶ soeng² hei² dou¹ ho² dong³ jung² jau⁵",
+      "register": "narratif",
+      "path": "IMPROVED_RULES",
+      "model": null,
+      "confidence": 0.922,
+      "elapsed_ms": 1,
+      "output": {
+        "en": "Anytime, anywhere recalls also / all be can possess.",
+        "fr": "À tout moment, partout se rappelle aussi be peut posséder."
+      },
+      "reference": {
+        "en": "Thinking of you anytime, anywhere can count as having you",
+        "fr": "Pouvoir y repenser n’importe quand, n’importe où, c’est comme si c’était à moi."
+      },
+      "chrF": {
+        "en": 0.351,
+        "fr": 0.1347
+      },
+      "bleu4": {
+        "en": 0.0566,
+        "fr": 0.0015
+      },
+      "terminology": {
+        "preserved": 1,
+        "total": 1,
+        "terms": [
+          {
+            "chars": "隨時",
+            "gloss": "at any time",
+            "preserved": true
+          }
+        ]
+      },
+      "residue": false,
+      "lowConfidence": false
+    }
+  ]
+}

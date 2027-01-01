@@ -1,0 +1,122 @@
+{
+  "generatedAt": "2026-12-31T19:53:06.914Z",
+  "status": "not_run",
+  "reason": "model not downloaded on this device (state=not_installed, download error: model not downloaded in this eval environment (click-download per device in the web app; admin ?validate_nmt=1 forces it there)); traces below are the honest fallback pipeline, no NMT result is claimed",
+  "transformersJs": {
+    "required": "4.2.0",
+    "installed": null,
+    "satisfies": false,
+    "error": "not installed: @huggingface/transformers ^4.2.0 / 4.2.0 / latest cannot be added to this artifact's reviewed package tree (detect-libc and @huggingface/tokenizers version conflicts, verified 2026-12-31); HY-MT1.5 q4 runs directly on onnxruntime-web 1.31.1 + @huggingface/tokenizers instead"
+  },
+  "runtime": "onnxruntime-web 1.31.1 + @huggingface/tokenizers 0.3.0 (Web Worker, WebGPU or WASM)",
+  "webgpu": {
+    "available": false,
+    "adapter": false,
+    "device": "wasm",
+    "error": "WebGPU not available (navigator.gpu missing) — falling back to WASM"
+  },
+  "model": {
+    "repo": "onnx-community/HY-MT1.5-1.8B-ONNX",
+    "state": "not_installed",
+    "downloadedBytes": 0,
+    "downloadedAt": null
+  },
+  "cases": [
+    {
+      "source": "銀幕上那對伴侶",
+      "target": "en",
+      "expectedPath": "NMT",
+      "translation": "On the screen that pair couple.",
+      "path": "PHRASE_TABLE",
+      "model": null,
+      "confidence": 0.9699999999999999,
+      "elapsed_ms": 0,
+      "downloaded_bytes": 0,
+      "device": null,
+      "nmt_error": "not_installed",
+      "checks": {
+        "expectedPath": false,
+        "noCjkResidue": true,
+        "noBannedGloss": true,
+        "notWellUpAlone": true,
+        "nonEmpty": true,
+        "modelIsHyMt": false,
+        "confidenceExposed": true,
+        "elapsedMsExposed": false,
+        "downloadedBytesReal": false
+      },
+      "passed": false
+    },
+    {
+      "source": "橋段俗套我都竟有眼淚暗湧",
+      "target": "fr",
+      "expectedPath": "NMT",
+      "translation": "Scene cliché j'aussi unexpectedly ai larmes well up.",
+      "path": "LOW_CONFIDENCE",
+      "model": null,
+      "confidence": 0.6641666666666666,
+      "elapsed_ms": 0,
+      "downloaded_bytes": 0,
+      "device": null,
+      "nmt_error": "not_installed",
+      "checks": {
+        "expectedPath": false,
+        "noCjkResidue": true,
+        "noBannedGloss": true,
+        "notWellUpAlone": true,
+        "nonEmpty": true,
+        "modelIsHyMt": false,
+        "confidenceExposed": true,
+        "elapsedMsExposed": false,
+        "downloadedBytesReal": false
+      },
+      "passed": false
+    },
+    {
+      "source": "替那一雙主角無緣而肉痛",
+      "target": "fr",
+      "expectedPath": "NMT",
+      "translation": "Replace ce un protagonist no way et viande ache.",
+      "path": "LOW_CONFIDENCE",
+      "model": null,
+      "confidence": 0.5827272727272728,
+      "elapsed_ms": 0,
+      "downloaded_bytes": 0,
+      "device": null,
+      "nmt_error": "not_installed",
+      "checks": {
+        "expectedPath": false,
+        "noCjkResidue": true,
+        "noBannedGloss": true,
+        "notWellUpAlone": true,
+        "nonEmpty": true,
+        "modelIsHyMt": false,
+        "confidenceExposed": true,
+        "elapsedMsExposed": false,
+        "downloadedBytesReal": false
+      },
+      "passed": false
+    },
+    {
+      "source": "心扉",
+      "target": "en",
+      "expectedPath": "TRANSLATION_MEMORY",
+      "translation": "The depths of my heart.",
+      "path": "TRANSLATION_MEMORY",
+      "model": null,
+      "confidence": 0.99,
+      "elapsed_ms": 0,
+      "downloaded_bytes": 0,
+      "device": null,
+      "nmt_error": "",
+      "checks": {
+        "expectedPath": true,
+        "noCjkResidue": true,
+        "noBannedGloss": true,
+        "notWellUpAlone": true,
+        "nonEmpty": true
+      },
+      "passed": true
+    }
+  ]
+}
