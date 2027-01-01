@@ -1,8 +1,11 @@
 // Learner-visible changelog ("What's new"), shown from the footer in
 // the interface language: English, French and Simplified Chinese
-// (zh-CN). Newest first, grouped by date, essentials only: one short
-// entry per day. Every entry must exist in all three languages;
-// Cantonese characters and jyutping stay as written.
+// (zh-CN). Structured news, major updates only: one short entry per
+// day, newest first, grouped by date, feature-level bullets.
+// Minor fixes, small UI tweaks, renames and internal items are NOT
+// added here — only major, learner-facing features. Every entry
+// must exist in all three languages; Cantonese characters and
+// jyutping stay as written.
 export interface ChangelogEntry {
   date: string; // ISO yyyy-mm-dd
   en: { title: string; items: string[] };
@@ -37,60 +40,57 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2027-01-01",
     en: {
-      title: "Grammar & Culture, music, roles",
+      title: "Grammar & Culture, accounts, duels",
       items: [
-        "Grammar tab (search, sort, CEFR) and Culture tab (theme/sub-theme). Teacher words in Vocabulary: Typical of Hong Kong / Typical of Guangdong.",
-        "Music never auto-starts; titles in HK traditional; lyrics show Chinese characters by default, hide/copy with labelled toggles; background playback strengthened.",
-        "Reset codes auto-emailed on request, never shown in Admin; manual only if sending fails. Super-admin designates roles; plain admin cannot delete/promote.",
-        "Duels, friends, contact, avatar; Drive audio; illustrated Culture; slim menu, 粵 logo, A−/A+; selective backup; themes renamed Rose / Steel Blue · Light/Dark.",
+        "Grammar tab (search, sort, CEFR filter) and Culture tab (theme / sub-theme).",
+        "Teacher's additions join Vocabulary, tagged Typical of Hong Kong / Typical of Guangdong.",
+        "Accounts: reset codes auto-emailed on request; super-admin designates admin roles.",
+        "Duels, friends and contact messages; selective backup by section (users, content, lyrics…).",
       ],
     },
     fr: {
-      title: "Grammaire & Culture, musique, rôles",
+      title: "Grammaire & Culture, comptes, duels",
       items: [
-        "Onglets Grammaire (recherche, tri, CECR) et Culture (thème/sous-thème). Mots du professeur au Vocabulaire : Typique de Hong Kong / du Guangdong ; notes sans répétition par livre.",
-        "Musique sans démarrage auto ; titres en traditionnel HK ; caractères chinois des paroles affichés par défaut, masquables/copiables ; arrière-plan renforcé.",
-        "Codes auto-envoyés dès la demande, jamais affichés dans l'Admin ; manuel uniquement si l'envoi échoue. Super-admin désigne les rôles ; admin simple sans suppression ni promotion.",
-        "Duels, amis, contact, avatar ; audio Drive ; Culture illustrée ; menu fin, logo 粵, A−/A+ ; sauvegarde sélective ; thèmes renommés Rose / Bleu acier · Clair/Sombre.",
+        "Onglets Grammaire (recherche, tri, filtre CECR) et Culture (thème / sous-thème).",
+        "Les ajouts du professeur rejoignent le Vocabulaire : Typique de Hong Kong / du Guangdong.",
+        "Comptes : codes de réinitialisation auto-envoyés dès la demande ; le super-admin désigne les rôles.",
+        "Duels, amis et messages de contact ; sauvegarde sélective par section (utilisateurs, contenu, paroles…).",
       ],
     },
     zh: {
-      title: "语法与文化、音乐、角色",
+      title: "语法与文化、账号、对决",
       items: [
-        "新增语法页（搜索、排序、CEFR 筛选）与文化页（主题/子主题）。教师词汇加入词汇表：香港常用 / 广东常用；同一本书笔记不再重复。",
-        "音乐不再自动播放；简体歌名显示香港繁体；歌词汉字默认显示，可隐藏并可复制，图层开关带文字标签；背景播放已加强。",
-        "配置邮件服务后，重置代码申请即自动发送，管理后台不显示；自动发送失败时才可手动发码。超级管理员指定角色；普通管理员不能删号或提升他人。",
-        "对决、朋友、联系、头像、滚动按钮；音频接受 Drive 链接；文化卡片配图；手机菜单更纤细，新标志「粵」；A−/A+ 字号；仅搜索栏固定；可选择备份；主题改名粉紅 / 鋼藍 · 淺色/深色，钢蓝无粉色。",
+        "新增语法页（搜索、排序、CEFR 筛选）与文化页（主题 / 子主题）。",
+        "教师补充词汇加入词汇表，标注香港常用 / 广东常用。",
+        "账号：重置代码申请即自动发送；超级管理员指定管理员角色。",
+        "对决、朋友与联系消息；可按部分选择备份（用户、内容、歌词等）。",
       ],
     },
   },
   {
     date: "2026-12-31",
     en: {
-      title: "Lyrics, offline tools and languages",
+      title: "Lyrics, offline tools, languages",
       items: [
-        "Music lyrics show characters, jyutping, translation and teacher's notes, and can be edited by the admin.",
-        "Tools work offline: characters → jyutping and translation, with literary jyutping for lyrics (愛 ngoi³).",
-        "Teacher's notes distinguish Canton and Hong Kong usage.",
-        "Interface in English, French or Simplified Chinese; this journal groups updates by date.",
+        "Music lyrics show characters, jyutping, translation and teacher's notes, editable by the admin.",
+        "Tools work offline: characters → jyutping and translation, literary jyutping for lyrics (愛 ngoi³).",
+        "Interface in English, French or Simplified Chinese.",
       ],
     },
     fr: {
-      title: "Paroles, outils hors ligne et langues",
+      title: "Paroles, outils hors ligne, langues",
       items: [
-        "Les paroles de Music affichent caractères, jyutping, traduction et notes du professeur, et l'admin peut les éditer.",
+        "Les paroles de Music affichent caractères, jyutping, traduction et notes du professeur, éditables par l'admin.",
         "Outils hors ligne : caractères → jyutping et traduction, jyutping littéraire pour les paroles (愛 ngoi³).",
-        "Les notes du professeur distinguent l'usage de Canton et de Hong Kong.",
-        "Interface en anglais, français ou chinois simplifié ; ce journal regroupe les mises à jour par date.",
+        "Interface en anglais, français ou chinois simplifié.",
       ],
     },
     zh: {
-      title: "歌词、离线工具与语言",
+      title: "歌词、离线工具、语言",
       items: [
         "Music 歌词显示汉字、粤拼、翻译和老师注释，管理员可以编辑。",
         "工具可离线使用：汉字转粤拼和翻译，歌词优先文读粤拼（愛 ngoi³）。",
-        "老师注释区分广州与香港的用法。",
-        "界面提供英文、法文和简体中文；更新日志按日期分组。",
+        "界面提供英文、法文和简体中文。",
       ],
     },
   },

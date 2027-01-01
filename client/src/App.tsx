@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api } from "./api";
 import { initApp, type LearnerSnapshot } from "./legacy";
+import { LOADING_TEXT, pickUiLang } from "./loading-text";
 
 const DEFAULT_STATE: LearnerSnapshot = {
   lang: "en",
@@ -677,19 +678,29 @@ export function App() {
     // Listeners intentionally live for the whole session (single-page app).
   }, [ready, stateQuery.data]);
 
+  // Loading / start-error screens speak only the selected language
+  // (remembered on this device), never a mix.
+  const bootLang = (() => {
+    try {
+      return pickUiLang(
+        window.localStorage.getItem("cantonese-lang") ??
+          readDeviceState()?.lang,
+      );
+    } catch {
+      return pickUiLang(readDeviceState()?.lang);
+    }
+  })();
+  const bootText = LOADING_TEXT[bootLang];
+
   if (!ready) {
     return (
       <div className="min-h-screen">
         <SafeAreaTopScrim backgroundColor="var(--bg)" />
-        <div className="loadingwrap" role="status" aria-label="Loading your Cantonese lessons">
+        <div className="loadingwrap" role="status" aria-label={bootText.loading}>
           <span className="seal logo-seal" aria-hidden="true">
             <Logo />
           </span>
-          <p>
-            Loading your lessons…
-            <br />
-            Chargement de tes leçons…
-          </p>
+          <p>{bootText.loading}</p>
         </div>
       </div>
     );
@@ -703,9 +714,7 @@ export function App() {
           <span className="seal logo-seal" aria-hidden="true">
             <Logo />
           </span>
-          <p>
-            The app could not start. / L'app n'a pas pu démarrer.
-          </p>
+          <p>{bootText.startFailed}</p>
           {initFailed ? (
             <p style={{ fontSize: 13, opacity: 0.75, wordBreak: "break-word" }}>
               {initFailed}
@@ -716,7 +725,7 @@ export function App() {
             className="btn primary"
             onClick={() => window.location.reload()}
           >
-            Reload / Recharger
+            {bootText.reload}
           </button>
         </div>
       </div>

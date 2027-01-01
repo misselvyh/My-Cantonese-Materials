@@ -1,5 +1,7 @@
-/* Changelog (What's new): essentials only — one short entry per
- * day, grouped by date, complete in EN / FR / zh-CN, no QA report.
+/* Changelog (What's new): structured news, major updates only —
+ * one short entry per day, grouped by date, complete in
+ * EN / FR / zh-CN, no QA report, no minor fixes / tweaks /
+ * renames / internal items, no translator credit line.
  * Run: bun test client/src/changelog.test.ts */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -49,15 +51,44 @@ describe("changelog EN/FR/zh-CN, essentials only", () => {
     expect(latest!.zh.items.join(" ")).toContain("对决");
     expect(lyrics!.en.items.join(" ")).toContain("offline");
     expect(lyrics!.fr.items.join(" ")).toContain("hors ligne");
-    expect(lyrics!.zh.items.join(" ")).toContain("更新日志");
+    expect(lyrics!.zh.items.join(" ")).toContain("离线");
     expect(launch!.en.items.join(" ")).toContain("41 lessons");
     expect(launch!.fr.items.join(" ")).toContain("41 leçons");
     expect(launch!.zh.items.join(" ")).toContain("41 节课");
   });
 
+  test("major updates only: no minor fixes, tweaks, renames, internal items", () => {
+    const all = JSON.stringify(CHANGELOG);
+    for (const minor of [
+      "renamed", "renomm", "改名", "logo", "标志", "A−/A+", "slim menu",
+      "menu fin", "avatar", "头像", "scroll", "滚动", "auto-start",
+      "démarrage auto", "background playback", "arrière-plan",
+      "illustrated", "illustrée", "配图", "search bar", "barre de recherche",
+      "搜索栏", "steel blue", "bleu acier", "钢蓝", "粉紅",
+    ])
+      expect(all.toLowerCase()).not.toContain(minor.toLowerCase());
+    // The rule is written in the data file so minor updates stay out.
+    const source = readFileSync(new URL("./changelog.ts", import.meta.url), "utf8");
+    expect(source).toContain("major updates only");
+    expect(source).toContain("Minor fixes, small UI tweaks, renames and internal items are NOT");
+  });
+
+  test("no translator credit line anywhere in the shipped strings", () => {
+    const all = JSON.stringify(CHANGELOG);
+    for (const file of ["./course-data.ts", "./legacy.ts", "./changelog.ts"]) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(source).not.toContain("LEUNG");
+      expect(source).not.toContain("M. LAI");
+      expect(source).not.toContain("translated with");
+      expect(source).not.toContain("traduit avec");
+      expect(source).not.toContain("一齊翻譯");
+    }
+    expect(all).not.toContain("LEUNG");
+  });
+
   test("zh version is Simplified Chinese (zh-CN)", () => {
     const zhText = CHANGELOG.map((e) => e.zh.title + e.zh.items.join("")).join("");
-    expect(zhText).toContain("更新日志");
+    expect(zhText).toContain("离线工具");
     for (const marker of ["唔", "嘅", "咗", "喺", "冇", "俾"])
       expect(zhText).not.toContain(marker);
   });

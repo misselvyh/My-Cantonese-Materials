@@ -52,11 +52,11 @@ describe("theme names are colour + light/dark", () => {
       );
   });
 
-  test("What's New names the themes by colour, no gender wording", () => {
+  test("What's New keeps major updates only: the theme rename is not announced", () => {
     const all = JSON.stringify(CHANGELOG);
-    expect(all).toContain("Rose / Steel Blue · Light/Dark");
-    expect(all).toContain("Rose / Bleu acier · Clair/Sombre");
-    expect(all).toContain("粉紅 / 鋼藍 · 淺色/深色");
+    expect(all).not.toContain("Rose / Steel Blue · Light/Dark");
+    expect(all).not.toContain("Rose / Bleu acier · Clair/Sombre");
+    expect(all).not.toContain("粉紅 / 鋼藍 · 淺色/深色");
     expect(all).not.toMatch(/masculine themes|thèmes masculins|男性主题/i);
   });
 

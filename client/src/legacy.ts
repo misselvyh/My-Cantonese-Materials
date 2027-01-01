@@ -3840,11 +3840,23 @@ function validTheme(choice){
   return choice==="light"||choice==="dark"||choice==="masculine"
     ||choice==="masculine-light" ? choice : "light";
 }
+/* Mobile browser / system bar colour per theme (= page --bg):
+   Rose Light/Dark stay rose-tinted, Steel Blue Light/Dark are
+   steel/slate — never a pink bar over a blue theme. */
+var THEME_BAR_COLORS={light:"#fff6f8",dark:"#1e1219",masculine:"#10161d","masculine-light":"#eef2f5"};
 function applyTheme(){
   var choice=validTheme(lessonPrefs&&lessonPrefs.theme);
   if(lessonPrefs) lessonPrefs.theme=choice;
   document.documentElement.dataset.theme=choice;
   try{ window.localStorage.setItem("cantonese-theme",choice); }catch(e){}
+  /* Update the theme-color meta in place (no reload): a single
+     meta without a media query, created if the shell stripped it. */
+  try{
+    var barMeta=document.querySelector('meta[name="theme-color"]');
+    if(!barMeta){ barMeta=document.createElement("meta"); barMeta.setAttribute("name","theme-color"); document.head.appendChild(barMeta); }
+    barMeta.removeAttribute("media");
+    barMeta.setAttribute("content",THEME_BAR_COLORS[choice]||THEME_BAR_COLORS.light);
+  }catch(e){}
   /* Sober masculine (dark or light): swap the hero illustrations for
      their sober versions and the decorative pictograms for their
      straighter equivalents, in place, whatever is on screen. */
