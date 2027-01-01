@@ -42,7 +42,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         "Grammar tab (search, sort, CEFR) and Culture tab (theme/sub-theme). Teacher words in Vocabulary: Typical of Hong Kong / Typical of Guangdong.",
         "Music never auto-starts; titles in HK traditional; lyrics show Chinese characters by default, hide/copy with labelled toggles; background playback strengthened.",
         "Reset codes auto-emailed on request, never shown in Admin; manual only if sending fails. Super-admin designates roles; plain admin cannot delete/promote.",
-        "Duels, friends, contact, avatar; Drive audio. Culture illustrated; slimmer menu, new icons, 粵 logo; A−/A+; only search stays fixed. Selective backup.",
+        "Duels, friends, contact, avatar; Drive audio; Culture illustrated; slimmer menu, 粵 logo, A−/A+, search alone fixed; selective backup; masculine themes: no pink left.",
       ],
     },
     fr: {
@@ -51,7 +51,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         "Onglets Grammaire (recherche, tri, CECR) et Culture (thème/sous-thème). Mots du professeur au Vocabulaire : Typique de Hong Kong / du Guangdong ; notes sans répétition par livre.",
         "Musique sans démarrage auto ; titres en traditionnel HK ; caractères chinois des paroles affichés par défaut, masquables/copiables ; arrière-plan renforcé.",
         "Codes auto-envoyés dès la demande, jamais affichés dans l'Admin ; manuel uniquement si l'envoi échoue. Super-admin désigne les rôles ; admin simple sans suppression ni promotion.",
-        "Duels, amis, contact, avatar ; audio Drive. Culture illustrée ; menu plus fin, icônes revues, logo 粵 ; A−/A+ ; recherche seule fixe. Sauvegarde sélective.",
+        "Duels, amis, contact, avatar ; audio Drive ; Culture illustrée ; menu fin, logo 粵, A−/A+, recherche seule fixe ; sauvegarde sélective ; thèmes masculins sans rose.",
       ],
     },
     zh: {
@@ -60,7 +60,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         "新增语法页（搜索、排序、CEFR 筛选）与文化页（主题/子主题）。教师词汇加入词汇表：香港常用 / 广东常用；同一本书笔记不再重复。",
         "音乐不再自动播放；简体歌名显示香港繁体；歌词汉字默认显示，可隐藏并可复制，图层开关带文字标签；背景播放已加强。",
         "配置邮件服务后，重置代码申请即自动发送，管理后台不显示；自动发送失败时才可手动发码。超级管理员指定角色；普通管理员不能删号或提升他人。",
-        "对决、朋友、联系、头像、滚动按钮；音频接受 Drive 链接。文化卡片配图；手机菜单更纤细，图标更新，新标志「粵」；A−/A+ 字号；滚动时仅搜索栏固定。可按部分选择备份。",
+        "对决、朋友、联系、头像、滚动按钮；音频接受 Drive 链接。文化卡片配图；手机菜单更纤细，图标更新，新标志「粵」；A−/A+ 字号；滚动时仅搜索栏固定。可按部分选择备份；男性主题全钢蓝色，不再有粉色。",
       ],
     },
   },

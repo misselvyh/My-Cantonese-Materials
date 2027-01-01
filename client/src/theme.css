@@ -674,7 +674,7 @@ footer p{margin:0 0 8px;max-width:80ch}
 }
 body{font-family:var(--font-body);font-weight:500;
   background-color:var(--bg);
-  background-image:radial-gradient(circle,rgba(231,84,140,.08) 1.5px,transparent 1.7px);
+  background-image:radial-gradient(circle,color-mix(in srgb,var(--shadow-accent-2) 8%,transparent) 1.5px,transparent 1.7px);
   background-size:26px 26px}
 @media (prefers-color-scheme:dark){
   body{background-image:radial-gradient(circle,rgba(255,143,184,.07) 1.5px,transparent 1.7px)}
@@ -686,9 +686,9 @@ a{color:var(--rose-d)}
 /* Top bar */
 .topbar{background:color-mix(in srgb,var(--bg) 88%,transparent);border-bottom:1px solid var(--line)}
 .brand .seal,.loadingwrap .seal{background:linear-gradient(140deg,#f278a8,#e7548c 55%,#d6457f);
-  border-radius:13px;box-shadow:0 4px 12px rgba(231,84,140,.4)}
+  border-radius:13px;box-shadow:0 4px 12px color-mix(in srgb,var(--shadow-accent-2) 40%,transparent)}
 .loadingwrap .seal{border-radius:22px}
-.mainnav button[aria-selected="true"]{color:var(--rose-d);box-shadow:0 2px 10px rgba(231,84,140,.18)}
+.mainnav button[aria-selected="true"]{color:var(--rose-d);box-shadow:0 2px 10px color-mix(in srgb,var(--shadow-accent-2) 18%,transparent)}
 .langsel button[aria-pressed="true"]{background:linear-gradient(140deg,#f278a8,#e7548c);color:#fff}
 .xp{background:var(--gold-soft)}
 .xp .ic{color:var(--rose)}
@@ -701,9 +701,9 @@ a{color:var(--rose-d)}
 }
 .hero::before{content:"";position:absolute;inset:0;pointer-events:none;
   background:
-    radial-gradient(circle at 88% 12%,rgba(255,181,158,.28) 0 90px,transparent 91px),
-    radial-gradient(circle at 6% 88%,rgba(255,143,184,.22) 0 120px,transparent 121px),
-    radial-gradient(circle at 55% -10%,rgba(211,166,236,.18) 0 140px,transparent 141px)}
+    radial-gradient(circle at 88% 12%,color-mix(in srgb,var(--hero-glow-peach) 28%,transparent) 0 90px,transparent 91px),
+    radial-gradient(circle at 6% 88%,color-mix(in srgb,var(--hero-glow-rose) 22%,transparent) 0 120px,transparent 121px),
+    radial-gradient(circle at 55% -10%,color-mix(in srgb,var(--hero-glow-lav) 18%,transparent) 0 140px,transparent 141px)}
 .hero::after{color:rgba(255,214,232,.10)}
 .eyebrow{color:#ffc7da}
 h1 .zh{color:#ffb3cd}
@@ -725,10 +725,10 @@ h1 .zh{color:#ffb3cd}
 .pbar.onlight i{background:linear-gradient(90deg,var(--peach),var(--rose))}
 
 /* Buttons & headings */
-.btn{border-radius:999px;box-shadow:0 4px 14px rgba(199,58,115,.28)}
+.btn{border-radius:999px;box-shadow:0 4px 14px color-mix(in srgb,var(--shadow-accent) 28%,transparent)}
 .btn.primary{background:linear-gradient(140deg,#f278a8,#e7548c);color:#fff}
 .btn.jade{background:linear-gradient(140deg,#2fb894,#1f8a6c);color:#fff}
-.btn:active{box-shadow:0 1px 6px rgba(199,58,115,.28)}
+.btn:active{box-shadow:0 1px 6px color-mix(in srgb,var(--shadow-accent) 28%,transparent)}
 h2::after{content:" ✿";color:var(--rose);font-size:.62em;vertical-align:.18em}
 .sub{color:var(--muted)}
 
@@ -736,12 +736,12 @@ h2::after{content:" ✿";color:var(--rose);font-size:.62em;vertical-align:.18em}
 .book,.script-sec,.playarea,.myspace-card{border-radius:28px}
 .cover-0{background:linear-gradient(150deg,#f278a8,#c73a73)}
 .cover-1{background:linear-gradient(150deg,#b98ae0,#7c4d9e)}
-.book-cover{border-radius:8px 16px 16px 8px;box-shadow:inset 5px 0 0 rgba(255,255,255,.28),0 8px 18px rgba(199,58,115,.28)}
+.book-cover{border-radius:8px 16px 16px 8px;box-shadow:inset 5px 0 0 rgba(255,255,255,.28),0 8px 18px color-mix(in srgb,var(--shadow-accent) 28%,transparent)}
 .vol-badge{background:var(--rose-soft);color:var(--rose-d);border-radius:12px}
 .vol-progress i{background:linear-gradient(90deg,var(--peach),var(--rose))}
 .vol-done{color:var(--rose-d)}
 .lessoncard{border-radius:22px;background:color-mix(in srgb,var(--card) 72%,var(--bg))}
-.lessoncard:hover{border-color:var(--rose);box-shadow:0 8px 20px rgba(231,84,140,.16)}
+.lessoncard:hover{border-color:var(--rose);box-shadow:0 8px 20px color-mix(in srgb,var(--shadow-accent-2) 16%,transparent)}
 .licon{border-radius:18px}
 .tone-coral{background:var(--rose-soft);color:var(--rose-d)}
 .tone-gold{background:var(--gold-soft);color:#a86e0a}
@@ -760,13 +760,13 @@ h2::after{content:" ✿";color:var(--rose);font-size:.62em;vertical-align:.18em}
 .hint:hover{border-color:var(--rose);color:var(--rose-d)}
 .filters select,.levelrow select{border-radius:14px}
 .lessonchip{background:var(--rose-soft)}
-.tabs button[aria-selected="true"]{color:var(--rose-d);box-shadow:0 2px 10px rgba(231,84,140,.16)}
-.card{border-radius:26px;box-shadow:0 6px 20px rgba(199,58,115,.08)}
+.tabs button[aria-selected="true"]{color:var(--rose-d);box-shadow:0 2px 10px color-mix(in srgb,var(--shadow-accent-2) 16%,transparent)}
+.card{border-radius:26px;box-shadow:0 6px 20px color-mix(in srgb,var(--shadow-accent) 8%,transparent)}
 .tag{background:var(--rose-soft);color:var(--rose-d)}
 .sources button:hover{border-color:var(--rose);color:var(--rose-d)}
 mark{background:#ffd9e8;color:#7a1f47}
 @media (prefers-color-scheme:dark){mark{background:#7a2c52;color:#ffe3ef}}
-.more{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 4px 14px rgba(199,58,115,.3)}
+.more{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 4px 14px color-mix(in srgb,var(--shadow-accent) 30%,transparent)}
 .empty .zh{color:var(--rose)}
 .flashcard{border-radius:30px}
 .flash-nav button.primary{background:linear-gradient(140deg,#f278a8,#e7548c);border-color:var(--rose)}
@@ -777,7 +777,7 @@ mark{background:#ffd9e8;color:#7a1f47}
 .seg button[aria-pressed="true"]{color:var(--rose-d)}
 .toggle{border-radius:999px}
 .toggle[aria-pressed="true"]{background:var(--rose-soft);border-color:var(--rose);color:var(--rose-d)}
-.toolbtn{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 3px 10px rgba(199,58,115,.3)}
+.toolbtn{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 3px 10px color-mix(in srgb,var(--shadow-accent) 30%,transparent)}
 .toolbtn.alt{background:var(--gold-soft);color:var(--ink);box-shadow:none}
 .toolbtn.stop{background:var(--rose-soft);color:var(--rose-d);box-shadow:none}
 .line{border-radius:18px}
@@ -790,18 +790,18 @@ mark{background:#ffd9e8;color:#7a1f47}
 .vrow{border-radius:20px}
 .speak:hover{border-color:var(--rose)}
 .note-sec{border-radius:24px}
-.completebtn{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 4px 14px rgba(199,58,115,.3)}
+.completebtn{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 4px 14px color-mix(in srgb,var(--shadow-accent) 30%,transparent)}
 .completebtn.done{background:var(--rose-soft);color:var(--rose-d);border:1.5px solid var(--rose);box-shadow:none}
 .navbtn{border-radius:999px}
 .audiohint .ic{color:var(--rose-d)}
 
 /* Games */
-.gamecard{border-radius:28px;box-shadow:0 8px 22px rgba(199,58,115,.12)}
+.gamecard{border-radius:28px;box-shadow:0 8px 22px color-mix(in srgb,var(--shadow-accent) 12%,transparent)}
 .gc-coral{background:var(--rose-soft)}
 .gbadge{background:rgba(255,255,255,.65);color:var(--rose-d);border-radius:14px}
 @media (prefers-color-scheme:dark){.gbadge{background:rgba(0,0,0,.28)}}
 .playarea{border-radius:28px}
-.biglisten{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 6px 18px rgba(199,58,115,.38)}
+.biglisten{background:linear-gradient(140deg,#f278a8,#e7548c);box-shadow:0 6px 18px color-mix(in srgb,var(--shadow-accent) 38%,transparent)}
 .option{border-radius:20px}
 .option:hover{border-color:var(--rose)}
 .combo{color:var(--rose-d)}
@@ -832,7 +832,7 @@ mark{background:#ffd9e8;color:#7a1f47}
 .admin-warning{border-radius:18px}
 .voice-status{color:var(--rose-d)}
 .form-error{color:var(--rose-d)}
-.toast{border-radius:999px;box-shadow:0 10px 26px rgba(199,58,115,.3)}
+.toast{border-radius:999px;box-shadow:0 10px 26px color-mix(in srgb,var(--shadow-accent) 30%,transparent)}
 
 /* ---------- Épuré : pictogrammes, visuels & illustration (edit 2026-12-30) ----------
    Same soft feminine spirit, simplified: plain background (no polka
@@ -847,12 +847,12 @@ body{background-image:none}
 .hero{background:linear-gradient(135deg,#fff1f6 0%,#fde7f0 52%,#f0e8fb 100%);
   color:var(--ink);border-bottom:1px solid var(--line)}
 .hero::before{content:none}
-.hero::after{color:rgba(231,84,140,.06)}
+.hero::after{color:color-mix(in srgb,var(--shadow-accent-2) 6%,transparent)}
 .eyebrow{color:var(--rose-d)}
 h1 .zh{color:var(--rose)}
 .lede{color:#7a4a5e}
 .hero-art{background:#fff;border:1px solid var(--line);
-  box-shadow:0 12px 30px rgba(199,58,115,.16)}
+  box-shadow:0 12px 30px color-mix(in srgb,var(--shadow-accent) 16%,transparent)}
 .hero-art figcaption{background:rgba(255,255,255,.88);color:#7a4a5e}
 .hero-art figcaption .zh{color:var(--rose-d)}
 .continue-card{background:rgba(255,255,255,.78);border:1px solid var(--line)}
@@ -907,8 +907,8 @@ h1 .zh{color:var(--rose)}
 /* Lighter surfaces: thin borders, soft shadows */
 .book,.script-sec,.playarea,.myspace-card{box-shadow:var(--shadow)}
 .lessoncard{border:1px solid var(--line);background:var(--card)}
-.lessoncard:hover{box-shadow:0 6px 16px rgba(231,84,140,.12)}
-.card{box-shadow:0 4px 14px rgba(199,58,115,.06)}
+.lessoncard:hover{box-shadow:0 6px 16px color-mix(in srgb,var(--shadow-accent-2) 12%,transparent)}
+.card{box-shadow:0 4px 14px color-mix(in srgb,var(--shadow-accent) 6%,transparent)}
 .searchbox{border:1.5px solid var(--rose)}
 .cover-0{background:linear-gradient(150deg,#f49ac0,#e7548c)}
 .cover-1{background:linear-gradient(150deg,#cda9ec,#9a5cc0)}
@@ -918,7 +918,7 @@ h1 .zh{color:var(--rose)}
 h2::after{opacity:.75}
 
 /* Game cards: the character alone in a soft circle */
-.gamecard{min-height:150px;box-shadow:0 4px 16px rgba(199,58,115,.08)}
+.gamecard{min-height:150px;box-shadow:0 4px 16px color-mix(in srgb,var(--shadow-accent) 8%,transparent)}
 .gamecard:hover{transform:translateY(-1px)}
 .gamecard .gicon{display:inline-flex;align-items:center;justify-content:center;
   width:56px;height:56px;border-radius:999px;background:rgba(255,255,255,.6);
@@ -953,7 +953,7 @@ h2::after{opacity:.75}
 .cover-icon{flex:none;width:104px;height:104px;border-radius:999px;position:relative;z-index:1;
   background:rgba(255,255,255,.78);border:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;
-  box-shadow:0 8px 22px rgba(199,58,115,.12)}
+  box-shadow:0 8px 22px color-mix(in srgb,var(--shadow-accent) 12%,transparent)}
 .cover-icon .ic{width:50px;height:50px}
 .cover-deco{position:absolute;color:var(--rose);opacity:.16;pointer-events:none;line-height:0}
 .cover-deco .ic{width:64px;height:64px}
@@ -976,7 +976,7 @@ h2::after{opacity:.75}
   .cover-eyebrow{color:#ffb3cd}
   .lesson-cover .badge.voice{background:rgba(255,255,255,.12)}
   .cover-icon{background:rgba(255,255,255,.10);box-shadow:none}
-  .cover-deco{color:#ff8fb8}
+  .cover-deco{color:var(--zh-accent)}
 }
 
 /* Manual per-line translation (admin lesson editor) */
@@ -1497,11 +1497,11 @@ html[data-theme="light"] .games-hero-img{filter:none}
 
 /* Kawaii illustration inside each lesson, under the cover band. */
 .lesson-illustration{position:relative;margin:16px 0 4px;border-radius:28px;overflow:hidden;
-  border:1px solid var(--border);box-shadow:0 14px 34px rgba(166,43,94,.14);background:var(--surface)}
+  border:1px solid var(--border);box-shadow:0 14px 34px color-mix(in srgb,var(--shadow-accent-deep) 14%,transparent);background:var(--surface)}
 .lesson-illustration img{display:block;width:100%;height:clamp(150px,32vw,220px);object-fit:cover;object-position:50% 40%}
 .ill-medallion{position:absolute;right:14px;bottom:14px;width:52px;height:52px;border-radius:50%;
   display:grid;place-items:center;background:var(--surface);border:2px solid var(--border);
-  box-shadow:0 8px 20px rgba(58,30,44,.18)}
+  box-shadow:0 8px 20px color-mix(in srgb,var(--medallion-shadow) 18%,transparent)}
 .ill-medallion>svg{width:26px;height:26px}
 .ill-medallion .ill-accent{position:absolute;top:-7px;right:-5px;width:20px;height:20px;border-radius:50%;
   display:grid;place-items:center;background:var(--surface);border:1px solid var(--border);color:var(--accent)}
@@ -1859,7 +1859,7 @@ footer{margin-top:30px;font-size:calc(13px * var(--font-scale,1))}
    vocabulary cards); lesson scene in grammar explanations. Compact
    heights so questions stay on one screen. */
 .game-illus{margin:0 auto 10px;max-width:340px;border-radius:20px;overflow:hidden;
-  border:1px solid var(--line);box-shadow:0 6px 18px rgba(166,43,94,.12);
+  border:1px solid var(--line);box-shadow:0 6px 18px color-mix(in srgb,var(--shadow-accent-deep) 12%,transparent);
   background:var(--card)}
 .game-illus img{display:block;width:100%;height:128px;object-fit:cover;object-position:50% 42%}
 .game-illus.compact{max-width:280px;margin-bottom:7px}
@@ -1894,7 +1894,7 @@ html[data-theme="light"] .game-illus img{filter:none}
 .speak-mic{display:inline-flex;align-items:center;gap:9px;border:0;cursor:pointer;
   border-radius:999px;padding:14px 24px;min-height:56px;font:inherit;
   font-weight:800;font-size:calc(16px * var(--font-scale,1));color:#fff;background:var(--grad-rose);
-  box-shadow:0 5px 16px rgba(166,43,94,.32)}
+  box-shadow:0 5px 16px color-mix(in srgb,var(--shadow-accent-deep) 32%,transparent)}
 .speak-mic .ic{width:24px;height:24px}
 .speak-mic:active{transform:translateY(2px)}
 .speak-mic.listening{background:var(--grad-plum);
@@ -1959,8 +1959,8 @@ html[data-theme="light"] .game-illus img{filter:none}
   display:inline-flex;align-items:center;gap:8px}
 .admin-tabs button .ic{width:19px;height:19px;color:var(--rose-d)}
 .admin-tabs button[aria-pressed="true"]{
-  background:linear-gradient(140deg,#f278a8,#e7548c);border-color:var(--rose);
-  color:#fff;box-shadow:0 4px 14px rgba(231,84,140,.25)}
+  background:var(--grad-accent-bright);border-color:var(--rose);
+  color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--shadow-accent-2) 25%,transparent)}
 .admin-tabs button[aria-pressed="true"] .ic{color:#fff}
 @media (max-width:560px){
   .admin-tabs button{flex:1 1 42%;justify-content:center;padding:10px 8px;font-size:calc(14px * var(--font-scale,1))}
@@ -2628,7 +2628,7 @@ html[data-theme="masculine"] .tool-block,html[data-theme="masculine-light"] .too
 }
 
 /* Logo seal glow follows the theme: the base rule casts a pink
-   shadow (rgba(231,84,140,.4)) that the sober masculine themes
+   shadow (color-mix(in srgb,var(--shadow-accent-2) 40%,transparent)) that the sober masculine themes
    never overrode, leaving a pink reflection under the steel-blue
    logo. Recast it in each masculine theme's own slate blue. */
 html[data-theme="masculine"] .brand .seal,
@@ -3411,6 +3411,31 @@ html[data-theme="masculine-light"] .lyrics-toggles .lyrics-toggle-btn{border-rad
   .lesson-filter-chips{margin:7px 0 4px}
   #admin-lyrics-search{min-height:42px;border-radius:12px}
 }
+
+/* ---------- Accent shadows & glows follow the theme (Lam, 2027-01-01)
+   Buttons and controls cast their halo from these tokens instead of
+   hard-coded pink rgba(): the feminine values below are the exact
+   original pinks (199,58,115 / 231,84,140 / 166,43,94), so the
+   pastel themes are unchanged, while both sober masculine themes
+   recast every border-adjacent shadow, halo and glow in slate /
+   steel blue — no pink reflection left on any button (normal,
+   active, hover, focus or disabled), chip, toggle, modal, form,
+   game or admin control. --grad-accent-bright is the bright accent
+   gradient (admin tabs); feminine keeps its original pink pair. */
+:root{--shadow-accent:#c73a73;--shadow-accent-2:#e7548c;
+  --shadow-accent-deep:#a62b5e;--medallion-shadow:#3a1e2c;
+  --hero-glow-peach:#ffb59e;--hero-glow-rose:#ff8fb8;--hero-glow-lav:#d3a6ec;
+  --grad-accent-bright:linear-gradient(140deg,#f278a8,#e7548c)}
+html[data-theme="masculine"]{--shadow-accent:#04080c;
+  --shadow-accent-2:#5b93b8;--shadow-accent-deep:#04080c;
+  --medallion-shadow:#04080c;
+  --hero-glow-peach:#d9a05b;--hero-glow-rose:#5b93b8;--hero-glow-lav:#8fb8dd;
+  --grad-accent-bright:linear-gradient(140deg,#35698a,#1d4257)}
+html[data-theme="masculine-light"]{--shadow-accent:#1d4257;
+  --shadow-accent-2:#2e5f7a;--shadow-accent-deep:#1d4257;
+  --medallion-shadow:#16303f;
+  --hero-glow-peach:#d9a05b;--hero-glow-rose:#7fb0cc;--hero-glow-lav:#a9cde4;
+  --grad-accent-bright:linear-gradient(140deg,#35698a,#1d4257)}
 
 /* ---------- Logo (粵 over an open book) ----------
    Pastel mark for the feminine themes; sober steel-blue mark for
