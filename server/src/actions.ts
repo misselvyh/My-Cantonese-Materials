@@ -434,6 +434,63 @@ async function publicProfile(
   };
 }
 
+/* The admin account has no avatar column: its chosen avatar lives
+   in its saved preferences (learner_state "profile:admin"), like
+   its progress — read it back so the super-admin shows the chosen
+   portrait in Profile, Admin → Users and duels. */
+async function adminAvatar(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db
+    .select({ lessonPrefsJson: schema.learnerState.lessonPrefsJson })
+    .from(schema.learnerState)
+    .where(eq(schema.learnerState.viewerKey, "profile:admin"))
+    .limit(1);
+  if (!row) return -1;
+  const prefs = parseJson<{ avatar?: number }>(row.lessonPrefsJson, {});
+  return typeof prefs.avatar === "number" &&
+    prefs.avatar >= -1 &&
+    prefs.avatar <= 15
+    ? prefs.avatar
+    : -1;
+}
+
+async function saveAdminAvatar(ctx: Ctx, avatar: number): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const [row] = await db
+    .select()
+    .from(schema.learnerState)
+    .where(eq(schema.learnerState.viewerKey, "profile:admin"))
+    .limit(1);
+  const prefs = {
+    ...DEFAULT_STATE.lessonPrefs,
+    ...(row
+      ? parseJson<Record<string, unknown>>(row.lessonPrefsJson, {})
+      : {}),
+    avatar,
+  };
+  if (row) {
+    await db
+      .update(schema.learnerState)
+      .set({
+        lessonPrefsJson: JSON.stringify(prefs),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.learnerState.viewerKey, "profile:admin"));
+  } else {
+    await db.insert(schema.learnerState).values({
+      viewerKey: "profile:admin",
+      lang: DEFAULT_STATE.lang,
+      xp: 0,
+      progressJson: JSON.stringify(DEFAULT_STATE.progress),
+      lessonPrefsJson: JSON.stringify(prefs),
+      gameResultsJson: "{}",
+      srsJson: "{}",
+      learningJson: JSON.stringify(DEFAULT_STATE.learning),
+      updatedAt: new Date(),
+    });
+  }
+}
+
 async function publicAdmin(ctx: Ctx, admin: AdminRow): Promise<PublicUser> {
   return {
     id: "admin",
@@ -442,13 +499,303 @@ async function publicAdmin(ctx: Ctx, admin: AdminRow): Promise<PublicUser> {
     birthDate: "",
     nationality: "",
     email: await decryptField(ctx, admin.email),
-    avatar: -1,
+    avatar: await adminAvatar(ctx),
     isAdmin: true,
     isSuperAdmin: true,
     mustChangePassword: admin.isDefault === 1,
     createdAt: admin.createdAt.toISOString(),
     lastLoginAt: admin.lastLoginAt ? admin.lastLoginAt.toISOString() : null,
   };
+}
+
+/* ================= Automatic one-time-code email =================
+   Lam, 2027-01-01: "Automatisation envoi one-time code ? (via un
+   email non existant ou mail type do-not-reply ?)". Honest answer,
+   enforced here: an invented / non-existent From is rejected by
+   providers and by receiving servers (SPF/DKIM/DMARC), so no fake
+   sender is ever used. A do-not-reply@ address only works on a
+   domain the sender has verified with the provider (SPF + DKIM
+   DNS records); without a domain, Brevo can send from one verified
+   sender address (confirmation link clicked in that mailbox),
+   while Resend without a verified domain only delivers test mail
+   to the account owner. The automation is therefore real but
+   configurable: provider (Brevo or Resend, both free tiers,
+   plain HTTPS fetch — Cloudflare Workers compatible), sender
+   name/address and API key are set in Admin → Users (key stored
+   AES-256-GCM-encrypted in app_settings, never returned to
+   clients, never in code, backup or zip) or, on Cloudflare, via
+   Worker secrets (EMAIL_PROVIDER / BREVO_API_KEY /
+   RESEND_API_KEY / EMAIL_FROM / EMAIL_FROM_NAME, injected by
+   cloudflare/worker/index.ts). With no provider configured —
+   or if the provider refuses the send — nothing is faked: the
+   request stays pending and the administrator issues the code
+   manually from Admin → Users, exactly as before. */
+type EmailProvider = "none" | "brevo" | "resend";
+interface EmailSettings {
+  provider: EmailProvider;
+  fromEmail: string;
+  fromName: string;
+  apiKey: string;
+  source: "env" | "admin" | "none";
+}
+const EMAIL_SETTINGS_KEY = "email_provider_v1";
+const emailStatusSchema = z.object({
+  provider: z.enum(["none", "brevo", "resend"]),
+  fromEmail: z.string(),
+  fromName: z.string(),
+  configured: z.boolean(),
+  apiKeySet: z.boolean(),
+  source: z.enum(["env", "admin", "none"]),
+});
+
+function emailEnvOverride(): EmailSettings | null {
+  const env = (
+    globalThis as {
+      __MCM_EMAIL_ENV__?: {
+        provider?: string;
+        apiKey?: string;
+        fromEmail?: string;
+        fromName?: string;
+      };
+    }
+  ).__MCM_EMAIL_ENV__;
+  if (!env) return null;
+  const provider: EmailProvider =
+    env.provider === "brevo" || env.provider === "resend"
+      ? env.provider
+      : "none";
+  const apiKey = (env.apiKey ?? "").trim();
+  const fromEmail = normalizeEmail(env.fromEmail ?? "");
+  if (provider === "none" || !apiKey || !fromEmail) return null;
+  return {
+    provider,
+    fromEmail,
+    fromName: (env.fromName ?? "").trim() || "My Cantonese Materials",
+    apiKey,
+    source: "env",
+  };
+}
+
+async function loadEmailSettings(ctx: Ctx): Promise<EmailSettings> {
+  const env = emailEnvOverride();
+  if (env) return env;
+  const db = ctx.db<typeof schema>();
+  const [row] = await db
+    .select()
+    .from(schema.appSettings)
+    .where(eq(schema.appSettings.key, EMAIL_SETTINGS_KEY))
+    .limit(1);
+  const empty: EmailSettings = {
+    provider: "none",
+    fromEmail: "",
+    fromName: "My Cantonese Materials",
+    apiKey: "",
+    source: "none",
+  };
+  if (!row) return empty;
+  const parsed = parseJson<{
+    provider?: string;
+    fromEmail?: string;
+    fromName?: string;
+    apiKeyEnc?: string;
+  }>(row.value, {});
+  const provider: EmailProvider =
+    parsed.provider === "brevo" || parsed.provider === "resend"
+      ? parsed.provider
+      : "none";
+  return {
+    provider,
+    fromEmail: normalizeEmail(parsed.fromEmail ?? ""),
+    fromName: (parsed.fromName ?? "").trim() || "My Cantonese Materials",
+    apiKey: parsed.apiKeyEnc
+      ? await decryptField(ctx, parsed.apiKeyEnc)
+      : "",
+    source: "admin",
+  };
+}
+
+function emailConfigured(s: EmailSettings): boolean {
+  return (
+    s.provider !== "none" &&
+    Boolean(s.apiKey) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.fromEmail)
+  );
+}
+
+function emailStatus(s: EmailSettings): z.infer<typeof emailStatusSchema> {
+  return {
+    provider: s.provider,
+    fromEmail: s.fromEmail,
+    fromName: s.fromName,
+    configured: emailConfigured(s),
+    apiKeySet: Boolean(s.apiKey),
+    source: s.source,
+  };
+}
+
+async function saveEmailSettings(
+  ctx: Ctx,
+  settings: {
+    provider: EmailProvider;
+    fromEmail: string;
+    fromName: string;
+    apiKeyEnc: string;
+  },
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const values = {
+    key: EMAIL_SETTINGS_KEY,
+    value: JSON.stringify(settings),
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(schema.appSettings)
+    .values(values)
+    .onConflictDoUpdate({ target: schema.appSettings.key, set: values });
+}
+
+/* One real send through the configured provider. Never throws and
+   never pretends: {sent:false, error} when unconfigured or when
+   the provider refuses (unverified sender/domain, bad key, quota),
+   so callers can fall back to the manual admin-issued code. The
+   API key and the message body are never logged or returned. */
+async function sendProviderEmail(
+  ctx: Ctx,
+  mail: { to: string; subject: string; text: string },
+): Promise<{ sent: boolean; provider: EmailProvider; error: string }> {
+  const settings = await loadEmailSettings(ctx);
+  if (!emailConfigured(settings))
+    return { sent: false, provider: settings.provider, error: "not_configured" };
+  const to = normalizeEmail(mail.to);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
+    return { sent: false, provider: settings.provider, error: "invalid_recipient" };
+  try {
+    const res =
+      settings.provider === "brevo"
+        ? await fetch("https://api.brevo.com/v3/smtp/email", {
+            method: "POST",
+            headers: {
+              "api-key": settings.apiKey,
+              accept: "application/json",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              sender: { name: settings.fromName, email: settings.fromEmail },
+              to: [{ email: to }],
+              subject: mail.subject,
+              textContent: mail.text,
+            }),
+            signal: AbortSignal.timeout(10_000),
+          })
+        : await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${settings.apiKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              from: `${settings.fromName} <${settings.fromEmail}>`,
+              to: [to],
+              subject: mail.subject,
+              text: mail.text,
+            }),
+            signal: AbortSignal.timeout(10_000),
+          });
+    if (res.ok) return { sent: true, provider: settings.provider, error: "" };
+    let detail = "";
+    try {
+      const body = (await res.json()) as {
+        message?: string;
+        error?: string;
+      };
+      detail = String(body.message ?? body.error ?? "").slice(0, 200);
+    } catch {
+      detail = "";
+    }
+    return {
+      sent: false,
+      provider: settings.provider,
+      error: `HTTP ${res.status}${detail ? `: ${detail}` : ""}`,
+    };
+  } catch (error) {
+    return {
+      sent: false,
+      provider: settings.provider,
+      error:
+        error instanceof Error
+          ? `network: ${error.message}`.slice(0, 200)
+          : "network error",
+    };
+  }
+}
+
+/* Trilingual one-time-code email (the learner's interface language
+   is not known server-side at reset time). */
+function resetCodeEmail(username: string, code: string) {
+  return {
+    subject:
+      "Your password reset code / Ton code de réinitialisation / 密碼重設代碼 — My Cantonese Materials",
+    text: [
+      `Hello ${username},`,
+      "",
+      `Here is your one-time code to set a new password in My Cantonese Materials: ${code}`,
+      "Open the app, go to Profile → Forgot your password? → I have a code, and enter your username, this code and your new password. The code is valid for 48 hours and can be used once. If you did not ask for it, ignore this email.",
+      "",
+      `Bonjour ${username},`,
+      "",
+      `Voici ton code à usage unique pour définir un nouveau mot de passe dans My Cantonese Materials : ${code}`,
+      "Ouvre l'app, va dans Profil → Mot de passe oublié ? → J'ai un code, puis entre ton nom d'utilisateur, ce code et ton nouveau mot de passe. Le code est valable 48 heures et ne peut servir qu'une fois. Si tu ne l'as pas demandé, ignore cet e-mail.",
+      "",
+      `${username} 你好，`,
+      "",
+      `呢個係你喺 My Cantonese Materials 設定新密碼嘅一次性代碼：${code}`,
+      "打開個 app，去個人檔案 → 忘記密碼？ → 我有代碼，輸入用戶名、呢個代碼同新密碼。代碼有效 48 小時，只可以用一次。如果你冇申請過，唔使理呢封電郵。",
+      "",
+      "Lam — My Cantonese Materials",
+    ].join("\n"),
+  };
+}
+
+/* Issues a fresh one-time code for a profile (cancelling any
+   pending/issued one): 8 unambiguous characters, only its SHA-256
+   hash stored, 48-hour expiry. Shared by the automatic email path
+   and the manual Admin → Users issuance. */
+async function issueResetCodeForProfile(
+  ctx: Ctx,
+  profile: ProfileRow,
+): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  const code = [...bytes]
+    .map((b) => alphabet[b % alphabet.length])
+    .join("");
+  const now = new Date();
+  const existing = await db
+    .select()
+    .from(schema.passwordResetRequests)
+    .where(eq(schema.passwordResetRequests.profileId, profile.id))
+    .orderBy(desc(schema.passwordResetRequests.requestedAt));
+  for (const r of existing) {
+    if (r.status === "pending" || r.status === "issued")
+      await db
+        .update(schema.passwordResetRequests)
+        .set({ status: "cancelled", codeHash: "", resolvedAt: now })
+        .where(eq(schema.passwordResetRequests.id, r.id));
+  }
+  await db.insert(schema.passwordResetRequests).values({
+    id: randomHex(16),
+    profileId: profile.id,
+    username: profile.username,
+    status: "issued",
+    codeHash: await sha256Hex(code),
+    codeExpiresAt: new Date(now.getTime() + 48 * 3600_000),
+    codeAttempts: 0,
+    requestedAt: now,
+    issuedAt: now,
+  });
+  return code;
 }
 
 /* --- Anti-bot arithmetic challenge --- */
@@ -672,13 +1019,123 @@ async function ensureAdminAccount(
   return (await loadAdminAccount(ctx)) ?? row;
 }
 
-async function validSetupCode(code: string | undefined): Promise<boolean> {
-  if (!code) return false;
-  const normalized = code.trim().toUpperCase().replace(/\s+/g, "");
-  return timingSafeEqual(
-    await sha256Hex(normalized),
-    ADMIN_SETUP_CODE_HASH,
-  );
+/* --- Super-admin one-time recovery code (Lam, 2027-01-01) ---
+   "Comment générer one time recovery code si besoin pour
+   superadmin ?" The original setup code was static: permanent,
+   reusable, no expiry. It is now FIRST-CONFIGURATION ONLY: valid
+   while the default admin password is still active, useless for
+   recovery once the password has been changed. Recovery uses a
+   generated one-time code instead, from exactly two places:
+   1. the verified owner in her Muse (generateAdminRecoveryCode,
+      owner-only action, never a public endpoint/button): code
+      shown once, only its SHA-256 hash stored in app_settings,
+      60-minute expiry, generating a new one invalidates the old;
+   2. a Cloudflare Worker secret ADMIN_RECOVERY_CODE (optional
+      ADMIN_RECOVERY_CODE_EXPIRES_AT ISO date), injected by
+      cloudflare/worker/index.ts: after one successful use its
+      hash is recorded as consumed, so the same secret value can
+      never be reused — rotate the secret to generate a new code.
+   Use: sign in as admin with the default password "admin" plus
+   the recovery code; the custom password is reset to the default
+   with a forced change, and the code is consumed. */
+const ADMIN_RECOVERY_KEY = "admin_recovery_code_v1";
+const ADMIN_RECOVERY_CONSUMED_KEY = "admin_recovery_consumed_v1";
+const ADMIN_RECOVERY_TTL_MS = 60 * 60_000;
+
+function normalizeRecoveryCode(code: string): string {
+  return code.trim().toUpperCase().replace(/[\s-]/g, "");
+}
+
+type AdminCodeKind = "static" | "generated" | "env";
+
+async function checkAdminCode(
+  ctx: Ctx,
+  code: string | undefined,
+  allowStatic: boolean,
+): Promise<AdminCodeKind | null> {
+  if (!code || !code.trim()) return null;
+  const hash = await sha256Hex(normalizeRecoveryCode(code));
+  const db = ctx.db<typeof schema>();
+  const [generated] = await db
+    .select()
+    .from(schema.appSettings)
+    .where(eq(schema.appSettings.key, ADMIN_RECOVERY_KEY))
+    .limit(1);
+  if (generated) {
+    const parsed = parseJson<{ hash?: string; expiresAt?: number }>(
+      generated.value,
+      {},
+    );
+    if (
+      parsed.hash &&
+      timingSafeEqual(hash, parsed.hash) &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > Date.now()
+    )
+      return "generated";
+  }
+  const env = (
+    globalThis as {
+      __MCM_ADMIN_RECOVERY__?: { code?: string; expiresAt?: string };
+    }
+  ).__MCM_ADMIN_RECOVERY__;
+  if (env?.code) {
+    const envHash = await sha256Hex(normalizeRecoveryCode(env.code));
+    const expiresAt = env.expiresAt ? Date.parse(env.expiresAt) : NaN;
+    if (
+      timingSafeEqual(hash, envHash) &&
+      (Number.isNaN(expiresAt) || expiresAt > Date.now())
+    ) {
+      const [consumed] = await db
+        .select()
+        .from(schema.appSettings)
+        .where(eq(schema.appSettings.key, ADMIN_RECOVERY_CONSUMED_KEY))
+        .limit(1);
+      const consumedHash = consumed
+        ? parseJson<{ hash?: string }>(consumed.value, {}).hash
+        : "";
+      if (!consumedHash || !timingSafeEqual(hash, consumedHash))
+        return "env";
+    }
+  }
+  if (allowStatic) {
+    const staticNormalized = code.trim().toUpperCase().replace(/\s+/g, "");
+    if (
+      timingSafeEqual(
+        await sha256Hex(staticNormalized),
+        ADMIN_SETUP_CODE_HASH,
+      )
+    )
+      return "static";
+  }
+  return null;
+}
+
+async function consumeAdminCode(
+  ctx: Ctx,
+  kind: AdminCodeKind | null,
+  code: string | undefined,
+): Promise<void> {
+  if (!kind || kind === "static" || !code) return;
+  const db = ctx.db<typeof schema>();
+  if (kind === "generated") {
+    await db
+      .delete(schema.appSettings)
+      .where(eq(schema.appSettings.key, ADMIN_RECOVERY_KEY));
+    return;
+  }
+  const values = {
+    key: ADMIN_RECOVERY_CONSUMED_KEY,
+    value: JSON.stringify({
+      hash: await sha256Hex(normalizeRecoveryCode(code)),
+      consumedAt: Date.now(),
+    }),
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(schema.appSettings)
+    .values(values)
+    .onConflictDoUpdate({ target: schema.appSettings.key, set: values });
 }
 
 type AdminActor =
@@ -733,6 +1190,9 @@ const duelPlayerSchema = z.object({
   username: z.string(),
   avatar: z.number(),
   isAdmin: z.boolean(),
+  // Badges shown with the opponent / friend (Lam, 2027-01-01).
+  gender: z.string(),
+  nationality: z.string(),
 });
 type DuelPlayer = z.infer<typeof duelPlayerSchema>;
 
@@ -775,47 +1235,178 @@ async function requireDuelSession(
   return session;
 }
 
-/* Every account that can be challenged: learner profiles plus the
-   admin account once it exists. The admin avatar lives in its
-   saved preferences (profile:admin), like its progress. */
+/* Every account, for resolving names/avatars in existing duels
+   (including old duels against the admin account). The opponent
+   pool itself is eligibleOpponents() below: learner accounts
+   without admin rights only. */
 async function duelPlayers(ctx: Ctx): Promise<DuelPlayer[]> {
   const db = ctx.db<typeof schema>();
-  const [profiles, admin, adminState] = await Promise.all([
-    db
-      .select({
-        id: schema.profiles.id,
-        username: schema.profiles.username,
-        avatar: schema.profiles.avatar,
-        isAdmin: schema.profiles.isAdmin,
-      })
-      .from(schema.profiles),
+  const [profiles, admin] = await Promise.all([
+    db.select().from(schema.profiles),
     loadAdminAccount(ctx),
-    db
-      .select({ lessonPrefsJson: schema.learnerState.lessonPrefsJson })
-      .from(schema.learnerState)
-      .where(eq(schema.learnerState.viewerKey, "profile:admin"))
-      .limit(1),
   ]);
-  const players: DuelPlayer[] = profiles
-    .map((p) => ({
-      id: p.id,
-      username: p.username,
-      avatar: p.avatar,
-      isAdmin: p.isAdmin === 1,
-    }))
-    .sort((a, b) => a.username.localeCompare(b.username));
+  const players: DuelPlayer[] = await Promise.all(
+    profiles
+      .slice()
+      .sort((a, b) => a.username.localeCompare(b.username))
+      .map(async (p) => ({
+        id: p.id,
+        username: p.username,
+        avatar: p.avatar,
+        isAdmin: p.isAdmin === 1,
+        gender: await decryptField(ctx, p.gender),
+        nationality: await decryptField(ctx, p.nationality),
+      })),
+  );
   if (admin) {
-    const prefs = adminState[0]
-      ? parseJson<{ avatar?: number }>(adminState[0].lessonPrefsJson, {})
-      : {};
     players.unshift({
       id: "admin",
       username: "admin",
-      avatar: typeof prefs.avatar === "number" ? prefs.avatar : -1,
+      avatar: await adminAvatar(ctx),
       isAdmin: true,
+      gender: "",
+      nationality: "",
     });
   }
   return players;
+}
+
+/* Opponents that may be proposed / drawn / challenged: learner
+   accounts without admin rights, never the admin account, never
+   oneself. */
+function eligibleOpponents(
+  players: DuelPlayer[],
+  me: string,
+): DuelPlayer[] {
+  return players.filter((p) => !p.isAdmin && p.id !== "admin" && p.id !== me);
+}
+
+function sessionIsAdminAccount(session: Session): boolean {
+  return (
+    session.kind === "admin" ||
+    (session.kind === "profile" && session.profile.isAdmin === 1)
+  );
+}
+
+/* Random default opponent, drawn server-side (Lam, 2027-01-01):
+   prefer learners without an unfinished duel against me; the
+   excluded id (reroll) is avoided when someone else is available. */
+async function randomOpponentFor(
+  ctx: Ctx,
+  me: string,
+  excludeId?: string,
+): Promise<DuelPlayer | null> {
+  const db = ctx.db<typeof schema>();
+  const [players, mine] = await Promise.all([
+    duelPlayers(ctx),
+    db
+      .select()
+      .from(schema.duels)
+      .where(
+        or(
+          eq(schema.duels.challengerId, me),
+          eq(schema.duels.opponentId, me),
+        ),
+      )
+      .orderBy(desc(schema.duels.createdAt))
+      .limit(500),
+  ]);
+  const busy = new Set(
+    mine
+      .filter(
+        (d) =>
+          d.status === "open" &&
+          (d.challengerScore === null || d.opponentScore === null),
+      )
+      .map((d) => (d.challengerId === me ? d.opponentId : d.challengerId)),
+  );
+  const eligible = eligibleOpponents(players, me);
+  const pools = [
+    eligible.filter((p) => !busy.has(p.id) && p.id !== excludeId),
+    eligible.filter((p) => p.id !== excludeId),
+    eligible.filter((p) => !busy.has(p.id)),
+    eligible,
+  ];
+  for (const pool of pools) {
+    if (pool.length) {
+      const bytes = new Uint8Array(4);
+      globalThis.crypto.getRandomValues(bytes);
+      const n =
+        ((bytes[0] ?? 0) << 24) |
+        ((bytes[1] ?? 0) << 16) |
+        ((bytes[2] ?? 0) << 8) |
+        (bytes[3] ?? 0);
+      return pool[Math.abs(n) % pool.length] ?? null;
+    }
+  }
+  return null;
+}
+
+/* --- Friends --- */
+const friendSchema = z.object({
+  friendshipId: z.string(),
+  id: z.string(),
+  username: z.string(),
+  avatar: z.number(),
+  gender: z.string(),
+  nationality: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+type FriendView = z.infer<typeof friendSchema>;
+
+async function friendListsFor(
+  ctx: Ctx,
+  me: string,
+): Promise<{
+  friends: FriendView[];
+  incoming: FriendView[];
+  outgoing: FriendView[];
+}> {
+  const db = ctx.db<typeof schema>();
+  const [rows, players] = await Promise.all([
+    db
+      .select()
+      .from(schema.friendships)
+      .where(
+        or(
+          eq(schema.friendships.requesterId, me),
+          eq(schema.friendships.addresseeId, me),
+        ),
+      )
+      .orderBy(desc(schema.friendships.createdAt))
+      .limit(500),
+    duelPlayers(ctx),
+  ]);
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const view = (row: typeof schema.friendships.$inferSelect): FriendView => {
+    const otherId = row.requesterId === me ? row.addresseeId : row.requesterId;
+    const other = byId.get(otherId);
+    return {
+      friendshipId: row.id,
+      id: otherId,
+      username: other?.username ?? "Former learner",
+      avatar: other?.avatar ?? -1,
+      gender: other?.gender ?? "",
+      nationality: other?.nationality ?? "",
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+    };
+  };
+  const visible = rows.filter((r) => {
+    const otherId = r.requesterId === me ? r.addresseeId : r.requesterId;
+    const other = byId.get(otherId);
+    return other && !other.isAdmin && otherId !== "admin";
+  });
+  return {
+    friends: visible.filter((r) => r.status === "accepted").map(view),
+    incoming: visible
+      .filter((r) => r.status === "pending" && r.addresseeId === me)
+      .map(view),
+    outgoing: visible
+      .filter((r) => r.status === "pending" && r.requesterId === me)
+      .map(view),
+  };
 }
 
 function duelPlayerOrFallback(
@@ -828,6 +1419,8 @@ function duelPlayerOrFallback(
       username: id === "admin" ? "admin" : "Former learner",
       avatar: -1,
       isAdmin: id === "admin",
+      gender: "",
+      nationality: "",
     }
   );
 }
@@ -3929,6 +4522,7 @@ export const Actions = {
         stateRows,
         contactRows,
         duelRows,
+        friendshipRows,
       ] = await Promise.all([
         db.select().from(schema.catalogBooks),
         db.select().from(schema.catalogVolumes),
@@ -3951,6 +4545,10 @@ export const Actions = {
           .select()
           .from(schema.duels)
           .orderBy(desc(schema.duels.createdAt)),
+        db
+          .select()
+          .from(schema.friendships)
+          .orderBy(desc(schema.friendships.createdAt)),
       ]);
       const stateByKey = new Map(stateRows.map((r) => [r.viewerKey, r]));
       const exportedUsers = await Promise.all(
@@ -4088,6 +4686,17 @@ export const Actions = {
             createdAt: row.createdAt.toISOString(),
             updatedAt: row.updatedAt.toISOString(),
           })),
+          friendships: friendshipRows.map((row) => ({
+            id: row.id,
+            requesterId: row.requesterId,
+            addresseeId: row.addresseeId,
+            status: row.status,
+            createdAt: row.createdAt.toISOString(),
+            updatedAt: row.updatedAt.toISOString(),
+            respondedAt: row.respondedAt
+              ? row.respondedAt.toISOString()
+              : null,
+          })),
         },
       };
       return {
@@ -4150,6 +4759,9 @@ export const Actions = {
         0,
         10000,
       );
+      const friendshipsIn = backupArray(
+        backupRecord(backup.users).friendships,
+      ).slice(0, 10000);
       /* Backup profile id -> account id in this copy (merge restore
          may keep an existing account under a different id). */
       const restoredProfileIds = new Map<string, string>([
@@ -4367,6 +4979,7 @@ export const Actions = {
       if (args.sections.users && usersIn.length) {
         if (args.mode === "replace") {
           await db.delete(schema.duels);
+          await db.delete(schema.friendships);
           await db.delete(schema.passwordResetRequests);
           const existing = await db
             .select({ id: schema.profiles.id })
@@ -4558,6 +5171,52 @@ export const Actions = {
         }
       }
 
+      if (args.sections.users && friendshipsIn.length) {
+        if (args.mode === "replace" && !usersIn.length)
+          await db.delete(schema.friendships);
+        const existingProfiles = await db
+          .select({ id: schema.profiles.id })
+          .from(schema.profiles);
+        for (const profile of existingProfiles)
+          if (!restoredProfileIds.has(profile.id))
+            restoredProfileIds.set(profile.id, profile.id);
+        for (const entry of friendshipsIn) {
+          const requesterId = restoredProfileIds.get(
+            backupStr(entry.requesterId, 100),
+          );
+          const addresseeId = restoredProfileIds.get(
+            backupStr(entry.addresseeId, 100),
+          );
+          if (
+            !requesterId ||
+            !addresseeId ||
+            requesterId === addresseeId ||
+            requesterId === "admin" ||
+            addresseeId === "admin"
+          )
+            continue;
+          const status = backupStr(entry.status, 20);
+          const values = {
+            id: backupStr(entry.id, 100) || randomHex(16),
+            requesterId,
+            addresseeId,
+            status: ["pending", "accepted", "declined"].includes(status)
+              ? status
+              : "pending",
+            createdAt: backupDate(entry.createdAt) ?? now,
+            updatedAt: backupDate(entry.updatedAt) ?? now,
+            respondedAt: backupDate(entry.respondedAt),
+          };
+          await db
+            .insert(schema.friendships)
+            .values(values)
+            .onConflictDoUpdate({
+              target: schema.friendships.id,
+              set: values,
+            });
+        }
+      }
+
       return { ok: true, mode: args.mode, counts, warnings };
     },
   }),
@@ -4671,7 +5330,7 @@ export const Actions = {
 
   signIn: defineAction({
     description:
-      "Signs in with username + password (no anti-bot check at sign-in — registration only): 'admin' opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the one-time setup code is also required while the default is active, and the same code with the default password recovers a forgotten custom admin password), any other username opens that learner profile with its individual progress. Failed attempts are slowed by the progressive lockout.",
+      "Signs in with username + password (no anti-bot check at sign-in — registration only): 'admin' opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the first-configuration code is also required while the default is active; a forgotten custom admin password is recovered with the default password plus a generated one-time recovery code — owner-generated in Muse or Cloudflare secret, 60-minute expiry, single use), any other username opens that learner profile with its individual progress. Failed attempts are slowed by the progressive lockout.",
     request: z.object({
       username: z.string().trim().min(1).max(40),
       password: z.string().min(1).max(200),
@@ -4690,7 +5349,6 @@ export const Actions = {
 
       if (usernameKey === "admin") {
         const ownerHere = Boolean(ctx.viewer?.isOwner);
-        const codeOk = await validSetupCode(args.setupCode);
         // Preconfigured super-admin: always present (created on
         // first load / here), never dependent on who asks first.
         let admin = await ensureAdminAccount(ctx, true);
@@ -4700,10 +5358,21 @@ export const Actions = {
         }
         const typedDefault =
           args.password.trim().toLowerCase() === "admin";
-        // Recovery: default password + setup code resets a forgotten
-        // custom password back to the default (forced change), even
-        // while locked out. The code is only known to the owner.
+        // Static setup code: first configuration only (default
+        // password still active). Recovery: generated/env one-time
+        // code only.
+        const codeKind = await checkAdminCode(
+          ctx,
+          args.setupCode,
+          admin.isDefault === 1,
+        );
+        const codeOk = codeKind !== null;
+        // Recovery: default password + one-time recovery code
+        // resets a forgotten custom password back to the default
+        // (forced change), even while locked out, and consumes
+        // the code.
         if (admin.isDefault !== 1 && typedDefault && codeOk) {
+          await consumeAdminCode(ctx, codeKind, args.setupCode);
           const now = new Date();
           await db
             .update(schema.adminAccount)
@@ -4738,9 +5407,14 @@ export const Actions = {
           // Correct default password but no setup code: does not
           // count toward the lockout (mobile keyboards, first visit).
           throw new Error(
-            "First admin sign-in from here also needs the one-time setup code issued to the owner through her Muse. Enter it below and sign in again.",
+            "First admin sign-in from here also needs the first-configuration code issued to the owner through her Muse (or a generated one-time recovery code). Enter it below and sign in again.",
           );
         }
+        // A generated/env code used for the first sign-in is
+        // consumed too (the static first-configuration code
+        // simply stops working once the password is changed).
+        if (admin.isDefault === 1)
+          await consumeAdminCode(ctx, codeKind, args.setupCode);
         const token = await startSession(ctx, "admin");
         const fresh = (await loadAdminAccount(ctx)) ?? admin;
         return {
@@ -4811,7 +5485,7 @@ export const Actions = {
 
   updateProfileInfo: defineAction({
     description:
-      "Updates the signed-in account's personal information (gender, date of birth, nationality, email, avatar; for the admin account, its email). Email stays unique across learner accounts.",
+      "Updates the signed-in account's personal information (gender, date of birth, nationality, email, avatar; for the admin account, its email and avatar). Email stays unique across learner accounts.",
     request: z.object({
       authToken: authTokenSchema,
       gender: z.string().trim().max(40).default(""),
@@ -4839,6 +5513,7 @@ export const Actions = {
             updatedAt: new Date(),
           })
           .where(eq(schema.adminAccount.id, 1));
+        await saveAdminAvatar(ctx, args.avatar);
         const fresh = await loadAdminAccount(ctx);
         if (!fresh) throw new Error("Admin account not found.");
         return { user: await publicAdmin(ctx, fresh) };
@@ -4947,7 +5622,7 @@ export const Actions = {
 
   requestPasswordReset: defineAction({
     description:
-      "Records a password-reset request for a learner account (no anti-bot check; one active request per account, one-hour cooldown after dismissal); the administrator then issues a one-time code from Admin → Users and sends it to the learner. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
+      "Password-reset request for a learner account (no anti-bot check; one active request per account, one-hour cooldown after dismissal, automatic sends throttled). When an email provider is configured (Admin → Users), a one-time code is issued and emailed automatically to the account address; otherwise — or if the provider refuses — the request stays pending and the administrator issues the code manually from Admin → Users. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
     request: z.object({
       username: z.string().trim().min(1).max(40),
     }),
@@ -4983,7 +5658,68 @@ export const Actions = {
         const coolingDown =
           lastDismissed?.resolvedAt &&
           Date.now() - lastDismissed.resolvedAt.getTime() < 3600_000;
-        if (!active && !coolingDown)
+        /* Automatic send (provider configured in Admin → Users):
+           issue + email the code right away. Throttles: a code
+           issued in the last 10 minutes is not resent, and at
+           most 5 automatic codes per account per 24 hours. If
+           the provider refuses, the fresh code is cancelled and
+           a pending request is left for the manual admin path —
+           no fake "sent" state. */
+        const settings = await loadEmailSettings(ctx);
+        const recentlyIssued =
+          active?.status === "issued" &&
+          active.issuedAt &&
+          Date.now() - active.issuedAt.getTime() < 600_000;
+        const issuedLastDay = requests.filter(
+          (r) =>
+            r.issuedAt &&
+            Date.now() - r.issuedAt.getTime() < 24 * 3600_000,
+        ).length;
+        let handled = false;
+        if (
+          emailConfigured(settings) &&
+          !coolingDown &&
+          !recentlyIssued &&
+          issuedLastDay < 5
+        ) {
+          const profileEmail = await decryptField(ctx, profile.email);
+          if (profileEmail) {
+            const code = await issueResetCodeForProfile(ctx, profile);
+            const mail = resetCodeEmail(profile.username, code);
+            const result = await sendProviderEmail(ctx, {
+              to: profileEmail,
+              subject: mail.subject,
+              text: mail.text,
+            });
+            if (result.sent) {
+              handled = true;
+            } else {
+              // Provider refused: cancel the unsent code, keep a
+              // pending request for the administrator.
+              const fresh = await db
+                .select()
+                .from(schema.passwordResetRequests)
+                .where(
+                  eq(schema.passwordResetRequests.profileId, profile.id),
+                )
+                .orderBy(desc(schema.passwordResetRequests.requestedAt));
+              for (const r of fresh) {
+                if (r.status === "issued")
+                  await db
+                    .update(schema.passwordResetRequests)
+                    .set({
+                      status: "pending",
+                      codeHash: "",
+                      codeExpiresAt: null,
+                      issuedAt: null,
+                    })
+                    .where(eq(schema.passwordResetRequests.id, r.id));
+              }
+              handled = true;
+            }
+          }
+        }
+        if (!handled && !active && !coolingDown)
           await db.insert(schema.passwordResetRequests).values({
             id: randomHex(16),
             profileId: profile.id,
@@ -5081,7 +5817,7 @@ export const Actions = {
     async handler(ctx, args) {
       if (!ctx.viewer?.isOwner)
         throw new Error(
-          "Reserved to the owner of this Space, in her own Muse.",
+          "Owner only.",
         );
       validateNewPassword(args.newPassword, "admin", true);
       const admin = await ensureAdminAccount(ctx, true);
@@ -5100,6 +5836,45 @@ export const Actions = {
         })
         .where(eq(schema.adminAccount.id, 1));
       return { ok: true };
+    },
+  }),
+
+  generateAdminRecoveryCode: defineAction({
+    description:
+      "Verified Space owner only, in her own Muse (never from the shared link or Cloudflare): generates a one-time super-admin recovery code, shown once, hash-only storage, 60-minute expiry; generating a new code invalidates the previous one. On Cloudflare the equivalent is the ADMIN_RECOVERY_CODE Worker secret.",
+    request: z.object({}),
+    response: z.object({
+      code: z.string(),
+      expiresAt: z.string(),
+    }),
+    async handler(ctx) {
+      if (!ctx.viewer?.isOwner)
+        throw new Error(
+          "Owner only.",
+        );
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const raw = [...bytes]
+        .map((b) => alphabet[b % alphabet.length])
+        .join("");
+      const code = raw.replace(/(.{4})(?=.)/g, "$1-");
+      const expiresAt = Date.now() + ADMIN_RECOVERY_TTL_MS;
+      const values = {
+        key: ADMIN_RECOVERY_KEY,
+        value: JSON.stringify({
+          hash: await sha256Hex(normalizeRecoveryCode(code)),
+          expiresAt,
+          createdAt: Date.now(),
+        }),
+        updatedAt: new Date(),
+      };
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.appSettings)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.appSettings.key, set: values });
+      return { code, expiresAt: new Date(expiresAt).toISOString() };
     },
   }),
 
@@ -5126,6 +5901,7 @@ export const Actions = {
         }),
       ),
       adminEmail: z.string(),
+      emailConfig: emailStatusSchema,
     }),
     async handler(ctx, args) {
       await requireAdmin(ctx, args.authToken);
@@ -5192,13 +5968,14 @@ export const Actions = {
               : null,
           })),
         adminEmail: admin ? await decryptField(ctx, admin.email) : "",
+        emailConfig: emailStatus(await loadEmailSettings(ctx)),
       };
     },
   }),
 
   adminDeleteProfile: defineAction({
     description:
-      "Admin only: deletes a learner account with its saved progress, password-reset requests, contact messages and duels. The admin account itself cannot be deleted.",
+      "Admin only: deletes a learner account with its saved progress, password-reset requests, contact messages, duels and friendships. The admin account itself cannot be deleted.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
@@ -5213,6 +5990,14 @@ export const Actions = {
           or(
             eq(schema.duels.challengerId, args.profileId),
             eq(schema.duels.opponentId, args.profileId),
+          ),
+        );
+      await db
+        .delete(schema.friendships)
+        .where(
+          or(
+            eq(schema.friendships.requesterId, args.profileId),
+            eq(schema.friendships.addresseeId, args.profileId),
           ),
         );
       await db
@@ -5263,7 +6048,7 @@ export const Actions = {
 
   adminIssueResetCode: defineAction({
     description:
-      "Admin only: issues a one-time password-reset code for a learner (8 unambiguous characters, shown once, 48-hour expiry; issuing a new code cancels the previous one) and returns the learner's email plus a ready-to-copy message for the administrator to send.",
+      "Admin only: issues a one-time password-reset code for a learner (8 unambiguous characters, shown once, 48-hour expiry; issuing a new code cancels the previous one). When an email provider is configured the code is also emailed automatically to the learner; the response says whether that send succeeded and always returns the learner's email plus a ready-to-copy message as the manual fallback.",
     request: z.object({
       authToken: authTokenSchema,
       profileId: z.string().min(1).max(100),
@@ -5273,6 +6058,8 @@ export const Actions = {
       username: z.string(),
       profileEmail: z.string(),
       fromEmail: z.string(),
+      emailSent: z.boolean(),
+      emailError: z.string(),
     }),
     async handler(ctx, args) {
       await requireAdmin(ctx, args.authToken);
@@ -5283,45 +6070,104 @@ export const Actions = {
         .where(eq(schema.profiles.id, args.profileId))
         .limit(1);
       if (!profile) throw new Error("Account not found.");
-      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-      const bytes = new Uint8Array(8);
-      globalThis.crypto.getRandomValues(bytes);
-      const code = [...bytes]
-        .map((b) => alphabet[b % alphabet.length])
-        .join("");
-      const now = new Date();
-      const existing = await db
-        .select()
-        .from(schema.passwordResetRequests)
-        .where(
-          eq(schema.passwordResetRequests.profileId, profile.id),
-        )
-        .orderBy(desc(schema.passwordResetRequests.requestedAt));
-      for (const r of existing) {
-        if (r.status === "pending" || r.status === "issued")
-          await db
-            .update(schema.passwordResetRequests)
-            .set({ status: "cancelled", codeHash: "", resolvedAt: now })
-            .where(eq(schema.passwordResetRequests.id, r.id));
-      }
-      await db.insert(schema.passwordResetRequests).values({
-        id: randomHex(16),
-        profileId: profile.id,
-        username: profile.username,
-        status: "issued",
-        codeHash: await sha256Hex(code),
-        codeExpiresAt: new Date(now.getTime() + 48 * 3600_000),
-        codeAttempts: 0,
-        requestedAt: now,
-        issuedAt: now,
-      });
+      const code = await issueResetCodeForProfile(ctx, profile);
+      const profileEmail = await decryptField(ctx, profile.email);
+      const mail = resetCodeEmail(profile.username, code);
+      const result = profileEmail
+        ? await sendProviderEmail(ctx, {
+            to: profileEmail,
+            subject: mail.subject,
+            text: mail.text,
+          })
+        : { sent: false, provider: "none" as const, error: "no_email" };
       const admin = await loadAdminAccount(ctx);
+      const settings = await loadEmailSettings(ctx);
       return {
         code,
         username: profile.username,
-        profileEmail: await decryptField(ctx, profile.email),
-        fromEmail: admin ? await decryptField(ctx, admin.email) : "",
+        profileEmail,
+        fromEmail: emailConfigured(settings)
+          ? settings.fromEmail
+          : admin
+            ? await decryptField(ctx, admin.email)
+            : "",
+        emailSent: result.sent,
+        emailError: result.sent ? "" : result.error,
       };
+    },
+  }),
+
+  adminSaveEmailConfig: defineAction({
+    description:
+      "Admin only: configures the automatic one-time-code email provider (Brevo or Resend free tier, or none for the manual admin-issued code). The sender address must be verified with the provider — a do-not-reply@ address only works on a domain verified there (SPF/DKIM); an invented sender is rejected. The API key is stored encrypted, is write-only (empty keeps the saved key), and is never returned, exported or put in code.",
+    request: z.object({
+      authToken: authTokenSchema,
+      provider: z.enum(["none", "brevo", "resend"]),
+      fromEmail: z.string().trim().max(200).default(""),
+      fromName: z.string().trim().max(80).default(""),
+      apiKey: z.string().trim().max(300).default(""),
+      clearApiKey: z.boolean().default(false),
+    }),
+    response: z.object({ emailConfig: emailStatusSchema }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.authToken);
+      if (emailEnvOverride())
+        throw new Error(
+          "Email is configured by Worker secrets on this deployment (EMAIL_PROVIDER / BREVO_API_KEY / RESEND_API_KEY / EMAIL_FROM): change it there, not here.",
+        );
+      const fromEmail = normalizeEmail(args.fromEmail);
+      if (args.provider !== "none") {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail))
+          throw new Error(
+            "Enter the verified sender address (the one verified with Brevo, or on your verified Resend domain). An invented address cannot send.",
+          );
+      }
+      const current = await loadEmailSettings(ctx);
+      const apiKey = args.clearApiKey
+        ? ""
+        : args.apiKey.trim() || current.apiKey;
+      if (args.provider !== "none" && !apiKey)
+        throw new Error(
+          "Paste the provider API key (Brevo: SMTP & API → API keys; Resend: API Keys). It is stored encrypted and never shown again.",
+        );
+      await saveEmailSettings(ctx, {
+        provider: args.provider,
+        fromEmail,
+        fromName: args.fromName.trim() || "My Cantonese Materials",
+        apiKeyEnc: apiKey ? await encryptField(ctx, apiKey) : "",
+      });
+      return { emailConfig: emailStatus(await loadEmailSettings(ctx)) };
+    },
+  }),
+
+  adminTestEmail: defineAction({
+    description:
+      "Admin only: sends a test email through the configured provider to the administrator email address (or the address given), so the sender verification and API key can be checked before a learner needs a code. Reports the provider's refusal verbatim when it fails.",
+    request: z.object({
+      authToken: authTokenSchema,
+      to: z.string().trim().max(200).default(""),
+    }),
+    response: z.object({
+      sent: z.boolean(),
+      to: z.string(),
+      error: z.string(),
+    }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.authToken);
+      const admin = await loadAdminAccount(ctx);
+      const to =
+        normalizeEmail(args.to) ||
+        (admin ? await decryptField(ctx, admin.email) : "");
+      if (!to)
+        throw new Error(
+          "Save the administrator email first (or type a test recipient): the test is sent there.",
+        );
+      const result = await sendProviderEmail(ctx, {
+        to,
+        subject: "Test — My Cantonese Materials automatic email",
+        text: "This is a test from My Cantonese Materials. If you received it, the automatic one-time-code email is configured: password-reset codes will be emailed to learners automatically. / Ceci est un test : si tu le reçois, l'envoi automatique des codes à usage unique fonctionne.",
+      });
+      return { sent: result.sent, to, error: result.error };
     },
   }),
 
@@ -5449,7 +6295,7 @@ export const Actions = {
 
   adminListContactMessages: defineAction({
     description:
-      "Admin only: lists the contact messages sent by learners (newest first: sender username and email, subject, message, date, read or unread) plus the unread count, for Admin → Messages.",
+      "Admin only: lists the contact messages sent by learners (newest first: sender username, avatar and email, subject, message, date, read or unread) plus the unread count, for Admin → Messages.",
     request: z.object({ authToken: authTokenSchema }),
     response: z.object({
       messages: z.array(
@@ -5457,6 +6303,7 @@ export const Actions = {
           id: z.string(),
           profileId: z.string(),
           username: z.string(),
+          avatar: z.number(),
           email: z.string(),
           subject: z.string(),
           body: z.string(),
@@ -5475,11 +6322,18 @@ export const Actions = {
         .from(schema.contactMessages)
         .orderBy(desc(schema.contactMessages.createdAt))
         .limit(500);
+      const senderProfiles = await db
+        .select({ id: schema.profiles.id, avatar: schema.profiles.avatar })
+        .from(schema.profiles);
+      const avatarById = new Map(
+        senderProfiles.map((p) => [p.id, p.avatar]),
+      );
       const messages = await Promise.all(
         rows.map(async (row) => ({
           id: row.id,
           profileId: row.profileId,
           username: row.username,
+          avatar: avatarById.get(row.profileId) ?? -1,
           email: await decryptField(ctx, row.email),
           subject: await decryptField(ctx, row.subject),
           body: await decryptField(ctx, row.body),
@@ -5528,34 +6382,244 @@ export const Actions = {
 
   listDuels: defineAction({
     description:
-      "Signed-in account only (learner profile or the admin account): lists the accounts that can be challenged (username and avatar only), every duel the signed-in account takes part in (newest first, with scores, times and status), and its duel statistics (played, wins, losses, draws, pending). Duels are asynchronous: both players answer the same 10 questions from the shared seed whenever they like.",
+      "Signed-in account only: returns the signed-in player, a random default opponent drawn server-side among learner accounts without admin rights (admin accounts are hidden from opponents; avatar, username, gender and nationality badges), the friend lists (accepted friends, incoming and outgoing requests), every duel the account takes part in (newest first), and its duel statistics. Duels are asynchronous: both players answer the same 10 questions from the shared seed whenever they like.",
     request: z.object({ authToken: authTokenSchema }),
     response: z.object({
       me: duelPlayerSchema,
-      players: z.array(duelPlayerSchema),
+      randomOpponent: duelPlayerSchema.nullable(),
+      friends: z.array(friendSchema),
+      incomingRequests: z.array(friendSchema),
+      outgoingRequests: z.array(friendSchema),
       duels: z.array(duelSchema),
       stats: duelStatsSchema,
     }),
     async handler(ctx, args) {
       const session = await requireDuelSession(ctx, args.authToken);
       const me = duelParticipantId(session);
-      const [players, loaded] = await Promise.all([
+      const isAdminAccount = sessionIsAdminAccount(session);
+      const [players, loaded, opponent, lists] = await Promise.all([
         duelPlayers(ctx),
         loadDuelsFor(ctx, me),
+        isAdminAccount
+          ? Promise.resolve(null)
+          : randomOpponentFor(ctx, me),
+        isAdminAccount
+          ? Promise.resolve({ friends: [], incoming: [], outgoing: [] })
+          : friendListsFor(ctx, me),
       ]);
       const byId = new Map(players.map((p) => [p.id, p]));
       return {
         me: duelPlayerOrFallback(byId, me),
-        players: players.filter((p) => p.id !== me),
+        randomOpponent: opponent,
+        friends: lists.friends,
+        incomingRequests: lists.incoming,
+        outgoingRequests: lists.outgoing,
         duels: loaded.duels,
         stats: loaded.stats,
       };
     },
   }),
 
+  randomDuelOpponent: defineAction({
+    description:
+      "Signed-in learner only: draws another random duel opponent server-side among learner accounts without admin rights (admin accounts are never proposed), avoiding the excluded account when someone else is available. Returns null when no eligible learner exists yet.",
+    request: z.object({
+      authToken: authTokenSchema,
+      excludeId: z.string().max(100).default(""),
+    }),
+    response: z.object({ randomOpponent: duelPlayerSchema.nullable() }),
+    async handler(ctx, args) {
+      const session = await requireDuelSession(ctx, args.authToken);
+      if (sessionIsAdminAccount(session))
+        return { randomOpponent: null };
+      return {
+        randomOpponent: await randomOpponentFor(
+          ctx,
+          duelParticipantId(session),
+          args.excludeId || undefined,
+        ),
+      };
+    },
+  }),
+
+  sendFriendRequest: defineAction({
+    description:
+      "Signed-in learner only: sends a friend request to the account matching the given username or email address. Always answers the same neutral way whether or not the account exists, is an admin account (hidden), is oneself, or already has a pending/accepted/declined relation — no account enumeration, and email addresses are never exposed. A mutual pending request is accepted.",
+    request: z.object({
+      authToken: authTokenSchema,
+      identifier: z.string().trim().min(1).max(200),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const session = await requireDuelSession(ctx, args.authToken);
+      // Neutral answer in every case below.
+      if (session.kind !== "profile" || session.profile.isAdmin === 1)
+        return { ok: true };
+      const me = session.profile;
+      const identifier = args.identifier.trim();
+      const db = ctx.db<typeof schema>();
+      let target: ProfileRow | undefined;
+      if (identifier.includes("@")) {
+        const emailKey = await sha256Hex(normalizeEmail(identifier));
+        [target] = await db
+          .select()
+          .from(schema.profiles)
+          .where(eq(schema.profiles.emailKey, emailKey))
+          .limit(1);
+      } else {
+        [target] = await db
+          .select()
+          .from(schema.profiles)
+          .where(
+            eq(schema.profiles.usernameKey, usernameKeyOf(identifier)),
+          )
+          .limit(1);
+      }
+      if (!target || target.id === me.id || target.isAdmin === 1)
+        return { ok: true };
+      const rows = await db
+        .select()
+        .from(schema.friendships)
+        .where(
+          or(
+            and(
+              eq(schema.friendships.requesterId, me.id),
+              eq(schema.friendships.addresseeId, target.id),
+            ),
+            and(
+              eq(schema.friendships.requesterId, target.id),
+              eq(schema.friendships.addresseeId, me.id),
+            ),
+          ),
+        )
+        .orderBy(desc(schema.friendships.createdAt));
+      const existing = rows[0];
+      const now = new Date();
+      if (existing) {
+        if (existing.status === "accepted") return { ok: true };
+        if (existing.status === "pending") {
+          // Mutual request: accept it.
+          if (existing.addresseeId === me.id)
+            await db
+              .update(schema.friendships)
+              .set({ status: "accepted", respondedAt: now, updatedAt: now })
+              .where(eq(schema.friendships.id, existing.id));
+          return { ok: true };
+        }
+        // Declined: only ask again after 7 days, same row reused.
+        if (
+          existing.respondedAt &&
+          now.getTime() - existing.respondedAt.getTime() < 7 * 86400_000
+        )
+          return { ok: true };
+        await db
+          .update(schema.friendships)
+          .set({
+            requesterId: me.id,
+            addresseeId: target.id,
+            status: "pending",
+            createdAt: now,
+            updatedAt: now,
+            respondedAt: null,
+          })
+          .where(eq(schema.friendships.id, existing.id));
+        return { ok: true };
+      }
+      const outgoing = await db
+        .select()
+        .from(schema.friendships)
+        .where(
+          and(
+            eq(schema.friendships.requesterId, me.id),
+            eq(schema.friendships.status, "pending"),
+          ),
+        );
+      if (outgoing.length >= 20) return { ok: true };
+      await db.insert(schema.friendships).values({
+        id: randomHex(16),
+        requesterId: me.id,
+        addresseeId: target.id,
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+        respondedAt: null,
+      });
+      return { ok: true };
+    },
+  }),
+
+  respondFriendRequest: defineAction({
+    description:
+      "Signed-in learner only: accepts or declines a pending friend request addressed to them.",
+    request: z.object({
+      authToken: authTokenSchema,
+      friendshipId: z.string().min(1).max(100),
+      accept: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const session = await requireDuelSession(ctx, args.authToken);
+      if (session.kind !== "profile")
+        throw new Error("Sign in with a learner account first.");
+      const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .select()
+        .from(schema.friendships)
+        .where(eq(schema.friendships.id, args.friendshipId))
+        .limit(1);
+      if (
+        !row ||
+        row.addresseeId !== session.profile.id ||
+        row.status !== "pending"
+      )
+        throw new Error("This friend request no longer exists.");
+      const now = new Date();
+      await db
+        .update(schema.friendships)
+        .set({
+          status: args.accept ? "accepted" : "declined",
+          respondedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(schema.friendships.id, row.id));
+      return { ok: true };
+    },
+  }),
+
+  removeFriend: defineAction({
+    description:
+      "Signed-in learner only: removes an accepted friend or cancels an outgoing pending friend request.",
+    request: z.object({
+      authToken: authTokenSchema,
+      friendshipId: z.string().min(1).max(100),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const session = await requireDuelSession(ctx, args.authToken);
+      if (session.kind !== "profile")
+        throw new Error("Sign in with a learner account first.");
+      const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .select()
+        .from(schema.friendships)
+        .where(eq(schema.friendships.id, args.friendshipId))
+        .limit(1);
+      if (
+        !row ||
+        (row.requesterId !== session.profile.id &&
+          row.addresseeId !== session.profile.id)
+      )
+        throw new Error("This friendship no longer exists.");
+      await db
+        .delete(schema.friendships)
+        .where(eq(schema.friendships.id, row.id));
+      return { ok: true };
+    },
+  }),
+
   createDuel: defineAction({
     description:
-      "Signed-in account only: challenges another registered account (or the admin account) to an asynchronous duel — the same 10 vocabulary questions for both players, generated from a shared random seed. If an unfinished duel between the two accounts already exists it is returned instead of creating a duplicate.",
+      "Signed-in learner only: challenges a learner account without admin rights (the random opponent or a chosen friend; admin accounts are hidden from opponents and cannot be challenged) to an asynchronous duel — the same 10 vocabulary questions for both players, generated from a shared random seed. If an unfinished duel between the two accounts already exists it is returned instead of creating a duplicate.",
     request: z.object({
       authToken: authTokenSchema,
       opponentId: z.string().min(1).max(100),
@@ -5564,12 +6628,17 @@ export const Actions = {
     async handler(ctx, args) {
       const session = await requireDuelSession(ctx, args.authToken);
       const me = duelParticipantId(session);
+      if (sessionIsAdminAccount(session))
+        throw new Error(
+          "Admin accounts are hidden from duel opponents: sign in with a learner account to duel.",
+        );
       if (args.opponentId === me)
         throw new Error("You cannot challenge yourself.");
       const players = await duelPlayers(ctx);
       const byId = new Map(players.map((p) => [p.id, p]));
-      if (!byId.has(args.opponentId))
-        throw new Error("That account no longer exists.");
+      const opponent = byId.get(args.opponentId);
+      if (!opponent || opponent.isAdmin || opponent.id === "admin")
+        throw new Error("That opponent is not available.");
       const db = ctx.db<typeof schema>();
       const mine = await db
         .select()

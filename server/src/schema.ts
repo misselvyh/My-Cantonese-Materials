@@ -320,3 +320,38 @@ export const duels = sqliteTable(
     index("duels_opponent_idx").on(table.opponentId, table.createdAt),
   ],
 );
+
+// Friendships (Lam, 2027-01-01): a learner adds a friend by
+// username or email; the other account accepts or declines.
+// Admin accounts (super-admin or promoted) are never friends and
+// never duel opponents: they are hidden from the opponent pool.
+// One row per pair, whichever direction the request went;
+// status pending | accepted | declined. Email addresses are
+// never exposed through friendships — lookup by email uses the
+// hashed email_key and answers neutrally.
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    id: text("id").primaryKey(),
+    requesterId: text("requester_id").notNull(),
+    addresseeId: text("addressee_id").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    respondedAt: integer("responded_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("friendships_requester_idx").on(
+      table.requesterId,
+      table.createdAt,
+    ),
+    index("friendships_addressee_idx").on(
+      table.addresseeId,
+      table.createdAt,
+    ),
+  ],
+);
