@@ -8,7 +8,7 @@ const DEFAULT_STATE: LearnerSnapshot = {
   lang: "en",
   xp: 0,
   progress: { done: {}, visited: {}, linesHeard: {}, lastLesson: -1 },
-  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1 },
+  lessonPrefs: { speed: 1, speedV2: true, chars: true, jyut: true, trad: true, gloss: false, trans: false, lyricsChars: true, lyricsJyut: true, lyricsTrans: true, lyricsVocab: true, lyricsNotes: true, theme: "light", avatar: -1, fontScale: 1 },
   gameResults: {},
   srs: {},
   learning: { marked: {}, lists: [] },
@@ -684,6 +684,12 @@ export function App() {
           {/* Sign out, always reachable from the top bar when an
               account is signed in (filled in by legacy.ts). */}
           <button type="button" className="sign-out-top" id="sign-out-top" hidden></button>
+          {/* Font size A− / A+ beside the theme icon (bounded steps,
+              --font-scale variable; labels/disabled set by legacy.ts). */}
+          <div className="fontsel" role="group" aria-label="Text size / Taille du texte / 字体大小">
+            <button type="button" id="font-down" aria-label="Smaller text">A−</button>
+            <button type="button" id="font-up" aria-label="Larger text">A+</button>
+          </div>
           <button type="button" className="theme-toggle" id="theme-toggle" aria-label="Theme"></button>
           <div className="langsel" id="langsel" role="group" aria-label="Interface language">
             <button type="button" data-lang="en" aria-pressed="true">

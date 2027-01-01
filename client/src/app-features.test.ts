@@ -26,6 +26,11 @@ import {
   shouldPauseSpontaneousPlay,
   shouldResumeInBackground,
   studyNoteMatches,
+  clampFontScale,
+  stepFontScale,
+  navLabelFlex,
+  studyCardHeading,
+  FONT_SCALE_STEPS,
   toHongKongTraditional,
   vocabIdentity,
   TYPICAL_GUANGDONG_CAT,
@@ -403,5 +408,89 @@ describe("music: no auto-start, background resume guards", () => {
   test("keepalive is not digital silence and restarts", () => {
     expect(legacy).toContain("Math.round(24*Math.sin");
     expect(legacy).toContain('audio.addEventListener("pause",restartKeepalive)');
+  });
+});
+
+describe("font size A− / A+ (bounded steps)", () => {
+  test("steps span 90 %–125 % and include 100 %", () => {
+    expect(FONT_SCALE_STEPS[0]).toBe(0.9);
+    expect(FONT_SCALE_STEPS[FONT_SCALE_STEPS.length - 1]).toBe(1.25);
+    expect(FONT_SCALE_STEPS).toContain(1);
+  });
+  test("clamp snaps to a step and defaults to 100 %", () => {
+    expect(clampFontScale(1)).toBe(1);
+    expect(clampFontScale(1.13)).toBe(1.15);
+    expect(clampFontScale(3)).toBe(1.25);
+    expect(clampFontScale(0.2)).toBe(0.9);
+    expect(clampFontScale(undefined)).toBe(1);
+    expect(clampFontScale("nope")).toBe(1);
+    expect(clampFontScale(0)).toBe(1);
+  });
+  test("stepping clamps at both ends", () => {
+    expect(stepFontScale(1, 1)).toBe(1.05);
+    expect(stepFontScale(1, -1)).toBe(0.95);
+    expect(stepFontScale(1.25, 1)).toBe(1.25);
+    expect(stepFontScale(0.9, -1)).toBe(0.9);
+    let v = 1;
+    for (let i = 0; i < 20; i++) v = stepFontScale(v, 1);
+    expect(v).toBe(1.25);
+    for (let i = 0; i < 20; i++) v = stepFontScale(v, -1);
+    expect(v).toBe(0.9);
+  });
+  test("wiring: buttons beside theme, variable, persistence", () => {
+    const fontIdx = appTsx.indexOf('id="font-down"');
+    const themeIdx = appTsx.indexOf('id="theme-toggle"');
+    expect(fontIdx).toBeGreaterThan(-1);
+    expect(themeIdx).toBeGreaterThan(fontIdx);
+    expect(appTsx).toContain('id="font-up"');
+    expect(legacy).toContain('setProperty("--font-scale"');
+    expect(legacy).toContain("cantonese-font-scale");
+    expect(legacy).toContain("lessonPrefs.fontScale=stepFontScale(");
+    expect(theme).toContain("--font-scale");
+    expect(theme).toContain("var(--font-scale,1)");
+    expect(actions).toContain("fontScale: z.number().min(0.9).max(1.25)");
+  });
+});
+
+describe("compact menu bar", () => {
+  test("nav width share follows label length", () => {
+    expect(navLabelFlex("Vocabulary")).toBeGreaterThan(navLabelFlex("Music"));
+    expect(navLabelFlex("Vocabulaire")).toBeGreaterThan(navLabelFlex("Jeux"));
+    expect(navLabelFlex("词汇")).toBe(3);
+    expect(navLabelFlex("")).toBe(3);
+  });
+  test("wiring: inline flex-grow, one phone row, fixed menu sizes", () => {
+    expect(legacy).toContain("flex-grow:'+navLabelFlex(label)");
+    expect(theme).toContain("Compact menu bar + font size");
+    /* The compact block pins menu font sizes in px (no var), after
+       the scaled rules, so A+ never deforms the bar. */
+    const compact = theme.slice(theme.indexOf("Compact menu bar + font size"));
+    expect(compact).toContain(".mainnav button,.mainnav button:nth-child(2){flex:1 1 0");
+    expect(compact).not.toContain(".mainnav button{font-size:calc");
+    expect(compact).toContain("min-height:46px");
+  });
+});
+
+describe("culture cards hide the lesson title", () => {
+  test("lesson-derived culture note: no heading", () => {
+    expect(studyCardHeading({ title: "你好", theme: "lesson" }, "culture"))
+      .toBe("");
+  });
+  test("region/admin culture notes keep their own title", () => {
+    expect(studyCardHeading({ title: "Dim sum", theme: "hk" }, "culture"))
+      .toBe("Dim sum");
+    expect(studyCardHeading({ title: "Note", theme: "both" }, "culture"))
+      .toBe("Note");
+  });
+  test("grammar cards unchanged", () => {
+    expect(studyCardHeading({ title: "你好", theme: "" }, "grammar"))
+      .toBe("你好");
+  });
+  test("wiring: heading helper + source without lesson title in Culture", () => {
+    expect(legacy).toContain("var heading=studyCardHeading(item,kind);");
+    expect(legacy).toContain('kind==="culture"?"":" · "');
+    /* Search/filters/open-lesson stay. */
+    expect(legacy).toContain("filterStudyNotes(cultureItems()");
+    expect(legacy).toContain("data-open-lesson");
   });
 });

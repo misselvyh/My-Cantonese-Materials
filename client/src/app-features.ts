@@ -458,3 +458,57 @@ export function shouldResumeInBackground(state: {
   if (!state.explicitStart || !state.wantPlaying) return false;
   return state.playerState === 2 || state.playerState === 5 || state.playerState === -1;
 }
+
+/* ---------------- Font size (A− / A+) ----------------
+ * Lam, 2027-01-01: smaller/larger text buttons beside the theme
+ * icon. Bounded steps (90 %–125 %) applied through the
+ * --font-scale CSS variable, so every relative font size scales
+ * together and layouts reflow instead of deforming. The menu bar
+ * itself keeps fixed sizes (theme.css) so it never overflows. */
+export const FONT_SCALE_STEPS = [0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25];
+
+/** Nearest allowed step; anything unreadable falls back to 100 %. */
+export function clampFontScale(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  let best = FONT_SCALE_STEPS[0] as number;
+  for (const step of FONT_SCALE_STEPS) {
+    if (Math.abs(step - n) < Math.abs(best - n)) best = step;
+  }
+  return best;
+}
+
+/** One step down (-1) or up (+1), clamped at both ends. */
+export function stepFontScale(current: unknown, dir: -1 | 1): number {
+  const idx = FONT_SCALE_STEPS.indexOf(clampFontScale(current));
+  const next = Math.min(
+    FONT_SCALE_STEPS.length - 1,
+    Math.max(0, idx + dir),
+  );
+  return FONT_SCALE_STEPS[next] as number;
+}
+
+/* ---------------- Compact menu bar ----------------
+ * Phone nav is a single row (icon over label); each tab's share of
+ * the width follows its label length, so long labels (Vocabulary /
+ * Vocabulaire) get room and short ones (Music / Jeux) give it up —
+ * no label is truncated at phone widths in EN/FR/中文. */
+export function navLabelFlex(label: string): number {
+  const len = [...String(label ?? "")].length;
+  return Math.max(3, Math.min(12, len));
+}
+
+/* ---------------- Culture cards ----------------
+ * Lam, 2027-01-01: Culture cards never display the lesson title.
+ * Lesson-derived notes show no heading (their title IS the lesson
+ * title); region/admin notes keep their own title. The lesson
+ * reference (book · volume · lesson number) and the open-lesson
+ * button stay, and search still matches the lesson title through
+ * searchText. Grammar cards are unchanged. */
+export function studyCardHeading(
+  item: Pick<StudyNoteItem, "title" | "theme">,
+  kind: "grammar" | "culture",
+): string {
+  if (kind === "culture" && item.theme === "lesson") return "";
+  return item.title;
+}

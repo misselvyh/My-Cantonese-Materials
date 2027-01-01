@@ -12,7 +12,7 @@ import gamesSoberImg from "./assets/games-sober.webp";
 import { LESSON_IMAGES, LESSON_IMAGE_FALLBACK, LESSON_IMAGES_SOBER, LESSON_IMAGE_FALLBACK_SOBER } from "./lesson-images";
 import { VOCAB_HERO_IMAGE, VOCAB_HERO_SOBER_IMAGE, VOCAB_THEME_IMAGES, VOCAB_THEME_IMAGES_SOBER, vocabThemeFor } from "./vocab-images";
 import { TEACHER_NOTES, REGION_VOCAB, REGION_CULTURE, LESSON_REGION_LINKS, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
-import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground } from "./app-features";
+import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground, clampFontScale, stepFontScale, navLabelFlex, studyCardHeading, FONT_SCALE_STEPS } from "./app-features";
 import { DEFAULT_MODULE_SETTINGS, PACKAGE_REGISTRY, EXPRESSIONS, normalizeModuleSettings, applyLiteraryJyutping, translateLineOffline, pickCedictGloss, cleanGloss, isBadGloss } from "./offline-modules";
 import { AVATARS } from "./avatars";
 import { PLAYLIST_TRACKS } from "./playlist-data";
@@ -34,7 +34,7 @@ export interface LearnerSnapshot {
   lang: string;
   xp: number;
   progress: { done: Record<string, number>; visited: Record<string, number>; linesHeard: Record<string, Record<string, number>>; lastLesson: number };
-  lessonPrefs: { speed: number; speedV2?: boolean; chars: boolean; jyut: boolean; trad: boolean; gloss: boolean; trans?: boolean; lyricsChars?: boolean; lyricsJyut?: boolean; lyricsTrans?: boolean; lyricsVocab?: boolean; lyricsNotes?: boolean; avatar?: number; theme?: "auto" | "light" | "dark" | "masculine" | "masculine-light" };
+  lessonPrefs: { speed: number; speedV2?: boolean; chars: boolean; jyut: boolean; trad: boolean; gloss: boolean; trans?: boolean; lyricsChars?: boolean; lyricsJyut?: boolean; lyricsTrans?: boolean; lyricsVocab?: boolean; lyricsNotes?: boolean; avatar?: number; fontScale?: number; theme?: "auto" | "light" | "dark" | "masculine" | "masculine-light" };
   gameResults: Record<string, { plays: number; best: number; last: number; total: number; lastAt: string | null }>;
   srs?: Record<string, { box: number; due: number; seen: number; correct: number; wrong: number; lastAt: number }>;
   learning?: {
@@ -1641,6 +1641,7 @@ Object.assign(I18N.en, {
   edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "Remove audio",
   edAudioBadUrl: "That audio link does not look like a valid URL (https://…).",
+  fontSmaller: "Smaller text", fontLarger: "Larger text", fontSizeNow: "Text size {x}%",
   themeLight: "Theme: light", themeDark: "Theme: dark", themeMasculine: "Theme: sober masculine", themeMasculineLight: "Theme: sober masculine light",
   resetOriginal: "Reset to original", confirmDelete: "Confirm delete?",
   savedOk: "Saved.", deletedOk: "Deleted.", restoredOk: "Restored.",
@@ -1704,6 +1705,7 @@ Object.assign(I18N.fr, {
   edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "Retirer l'audio",
   edAudioBadUrl: "Ce lien audio ne ressemble pas à une URL valide (https://…).",
+  fontSmaller: "Texte plus petit", fontLarger: "Texte plus grand", fontSizeNow: "Taille du texte {x} %",
   themeLight: "Thème : clair", themeDark: "Thème : sombre", themeMasculine: "Thème : masculin sobre", themeMasculineLight: "Thème : masculin sobre clair",
   resetOriginal: "Revenir à l'original", confirmDelete: "Confirmer la suppression ?",
   savedOk: "Enregistré.", deletedOk: "Supprimé.", restoredOk: "Restauré.",
@@ -1767,6 +1769,7 @@ Object.assign(I18N.zh, {
   edAudioUrlPh: "https://drive.google.com/file/d/…/view",
   edAudioRemove: "移除音頻",
   edAudioBadUrl: "呢個音頻連結唔似有效 URL（https://…）。",
+  fontSmaller: "字体较小", fontLarger: "字体较大", fontSizeNow: "字体大小 {x}%",
   themeLight: "主題：淺色", themeDark: "主題：深色", themeMasculine: "主題：沉穩男士", themeMasculineLight: "主題：沉穩男士淺色",
   resetOriginal: "還原做原版", confirmDelete: "確定刪除？",
   savedOk: "已保存。", deletedOk: "已刪除。", restoredOk: "已還原。",
@@ -3754,7 +3757,8 @@ function renderNav(){
       ? avatarHTML("",learner.avatar,"nav-avatar")
       : icon(navIcons[v]);
     return '<button data-view="'+v+'" aria-selected="'+active+'"'
-      +(active?' aria-current="page"':"")+">"
+      +(active?' aria-current="page"':"")
+      +' style="flex-grow:'+navLabelFlex(label)+'">'
       +glyph+"<span>"+esc(label)+"</span></button>";
   }).join("");
   document.querySelectorAll("#mainnav button").forEach(function(b){
@@ -3779,6 +3783,7 @@ function renderNav(){
   });
   document.documentElement.lang = lang==="zh" ? "zh-CN" : lang;
   applyTheme();
+  applyFontScale();
   renderXP();
   renderSignOutTop();
 }
@@ -3833,6 +3838,41 @@ function applyTheme(){
     persist();
     applyTheme();
     toast(t(themeLabelKey(lessonPrefs.theme)));
+  });
+})();
+/* Font size A− / A+ (Lam, 2027-01-01), beside the theme icon:
+   bounded steps (90 %–125 %) through the --font-scale variable;
+   every relative font size in theme.css scales together and the
+   layout reflows. The menu bar keeps fixed sizes so it stays
+   compact and never overflows. Persisted like the theme: in the
+   saved preferences (account/device) and locally for first paint. */
+function applyFontScale(){
+  var scale=clampFontScale(lessonPrefs&&lessonPrefs.fontScale);
+  if(lessonPrefs) lessonPrefs.fontScale=scale;
+  document.documentElement.style.setProperty("--font-scale",String(scale));
+  try{ window.localStorage.setItem("cantonese-font-scale",String(scale)); }catch(e){}
+  var down=$("font-down"), up=$("font-up");
+  if(down){
+    down.setAttribute("aria-label",t("fontSmaller"));
+    down.title=t("fontSmaller");
+    down.disabled=scale<=FONT_SCALE_STEPS[0];
+  }
+  if(up){
+    up.setAttribute("aria-label",t("fontLarger"));
+    up.title=t("fontLarger");
+    up.disabled=scale>=FONT_SCALE_STEPS[FONT_SCALE_STEPS.length-1];
+  }
+}
+(function(){
+  [["font-down",-1],["font-up",1]].forEach(function(pair){
+    var btn=document.getElementById(pair[0]);
+    if(!btn) return;
+    btn.addEventListener("click",function(){
+      lessonPrefs.fontScale=stepFontScale(lessonPrefs.fontScale,pair[1]);
+      persist();
+      applyFontScale();
+      toast(t("fontSizeNow",{x:Math.round(lessonPrefs.fontScale*100)}));
+    });
   });
 })();
 /* Language preference: persisted in the learner space through
@@ -4271,15 +4311,18 @@ function renderHome(){
 
 /* ================= Lesson view ================= */
 var currentLesson=-1;
-var lessonPrefs=Object.assign({speed:1,speedV2:false,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1}, initial.lessonPrefs||{});
+var lessonPrefs=Object.assign({speed:1,speedV2:false,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1,fontScale:1}, initial.lessonPrefs||{});
 /* Same for the theme: remembered on this device for first paint. */
 {
   try{
     var localTheme=window.localStorage.getItem("cantonese-theme");
     if(localTheme) lessonPrefs.theme=localTheme;
+    var localFont=window.localStorage.getItem("cantonese-font-scale");
+    if(localFont) lessonPrefs.fontScale=clampFontScale(+localFont);
   }catch(e){}
 }
 lessonPrefs.theme=validTheme(lessonPrefs.theme);
+lessonPrefs.fontScale=clampFontScale(lessonPrefs.fontScale);
 /* x1 is the default speed everywhere. Learners saved before this change
    (old 0.85 default) move to x1 once; any speed chosen afterwards —
    including 0.85 — is kept. */
@@ -5265,7 +5308,7 @@ function renderVocabShell(){
     +'<span class="flash-theme" id="flash-theme"></span>'
     +'<span class="chars" id="flash-chars"></span>'
     +'<span class="flash-tip">'+esc(t("flashTip"))+"</span>"
-    +'<span class="flash-answer"><span class="jyut" id="flash-jyut" style="font-size:20px;color:var(--jade-d);font-weight:700"></span><br>'
+    +'<span class="flash-answer"><span class="jyut" id="flash-jyut" style="font-size:calc(20px * var(--font-scale,1));color:var(--jade-d);font-weight:700"></span><br>'
     +'<span class="trad" id="flash-trad"></span></span></button>'
     +'<div class="flash-nav"><button id="flash-prev">'+esc(t("prev"))+'</button><button id="flash-shuffle">'+icon("shuffle")+esc(t("shuffle"))
     +'</button><button id="flash-speak">'+icon("volume")+esc(t("listen"))+'</button>'
@@ -5521,14 +5564,19 @@ function studyCardHTML(item,kind){
   if(item.subTheme)
     badges+='<span class="tag" data-tr="'+esc(item.subTheme)+'">'
       +esc(item.subTheme)+"</span>";
+  /* Culture (Lam, 2027-01-01): never display the lesson title —
+     lesson-derived notes get no heading and the source line keeps
+     only book · volume · lesson number; the open-lesson button
+     stays. Grammar cards keep heading and full source. */
+  var heading=studyCardHeading(item,kind);
   var source=item.lesson>-1&&LESSONS[item.lesson]
-    ? '<p class="study-source">'+esc(lessonShort(item.lesson))+" · "
-      +esc(LESSONS[item.lesson].t)+"</p>" : "";
-  var titleTr=item.admin?"":' data-tr="'+esc(item.title)+'"';
+    ? '<p class="study-source">'+esc(lessonShort(item.lesson))
+      +(kind==="culture"?"":" · "+esc(LESSONS[item.lesson].t))+"</p>" : "";
+  var titleTr=item.admin?"":' data-tr="'+esc(heading)+'"';
   var textTr=item.admin?"":' data-tr="'+esc(item.text)+'"';
   return '<article class="card study-card"><div class="study-card-body">'
     +(badges?'<div class="tags">'+badges+"</div>":"")
-    +'<h3 class="study-title"'+titleTr+">"+esc(item.title)+"</h3>"
+    +(heading?'<h3 class="study-title"'+titleTr+">"+esc(heading)+"</h3>":"")
     +'<p class="study-text"'+textTr+">"+esc(item.text)+"</p>"
     +source
     +(item.lesson>-1
@@ -11164,9 +11212,10 @@ function applySnapshot(state){
   if(!Array.isArray(learning.lists))learning.lists=[];
   vstate.listId="";
   lessonPrefs=Object.assign(
-    {speed:1,speedV2:true,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1},
+    {speed:1,speedV2:true,chars:true,jyut:true,trad:true,gloss:false,trans:false,lyricsChars:true,lyricsJyut:true,lyricsTrans:true,lyricsVocab:true,lyricsNotes:true,theme:"light",avatar:-1,fontScale:1},
     state.lessonPrefs||{});
   lessonPrefs.theme=validTheme(lessonPrefs.theme);
+  lessonPrefs.fontScale=clampFontScale(lessonPrefs.fontScale);
   learner.avatar=typeof lessonPrefs.avatar==="number"?lessonPrefs.avatar:-1;
   if(!lessonPrefs.speedV2){ lessonPrefs.speed=1; lessonPrefs.speedV2=true; }
   currentLesson=-1;
