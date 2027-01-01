@@ -114,14 +114,51 @@ Settings → Domains & Routes → Add custom domain (le domaine doit
 routes = [{ pattern = "cantonais.example.com", custom_domain = true }]
 ```
 
-### Déploiement automatique depuis GitHub
+### Déploiement depuis GitHub (100 % gratuit, sans ordinateur)
 
-Le workflow `.github/workflows/deploy.yml` est inclus : à chaque
-push sur `main`, build + migrations D1 + déploiement. Prérequis :
-avoir lancé `npm run setup` une fois et commité le `database_id`
-rempli dans `wrangler.toml`, et ajouter les secrets GitHub
-`CLOUDFLARE_API_TOKEN` (permissions Workers + D1) et
-`CLOUDFLARE_ACCOUNT_ID`.
+Pas besoin de GitHub Pages (statique seulement : ni comptes, ni base
+de données) ni d'un ordinateur : le workflow
+`.github/workflows/deploy.yml` inclus dans ce dépôt fait tout sur
+Cloudflare Workers + D1 (offre gratuite). Aucun `npm run setup`
+local, aucun `database_id` à remplir : le workflow crée la base D1
+au premier déploiement, la réutilise ensuite, applique les
+migrations, build et déploie.
+
+**Une seule fois — les deux secrets GitHub :**
+
+1. Cloudflare → My Profile → API Tokens → Create Token → template
+   **Edit Cloudflare Workers**, compte = ton compte, zone = All
+   zones. Ajoute aussi la permission **Account → D1 → Edit** si elle
+   n'est pas dans le template (sinon la création de la base échoue).
+   Copie le token (il ne s'affiche qu'une fois, ne l'envoie à
+   personne).
+2. GitHub → ton dépôt → **Settings → Secrets and variables →
+   Actions → New repository secret** :
+   - nom `CLOUDFLARE_API_TOKEN`, valeur = le token copié ;
+   - nom `CLOUDFLARE_ACCOUNT_ID`, valeur = l'Account ID affiché
+     dans Cloudflare → Workers & Pages (colonne de droite).
+   Les noms de secrets n'acceptent que lettres, chiffres et `_` :
+   c'est pour ça qu'ils s'écrivent exactement comme ci-dessus.
+
+**Ensuite, à chaque version :**
+
+1. Le contenu du zip va **à la racine du dépôt** (le dossier
+   `.github` doit être à la racine, pas dans un sous-dossier, sinon
+   GitHub ne voit pas le workflow). Remplace l'ancien contenu, puis
+   commit / push sur la branche `main`.
+2. GitHub → onglet **Actions** → le run « Deploy to Cloudflare »
+   démarre tout seul. Tu peux aussi le relancer à la main :
+   Actions → Deploy to Cloudflare → **Run workflow**.
+3. Quand le run est vert, ouvre son résumé (Summary) : l'URL
+   `https://my-cantonese-materials.<ton-sous-domaine>.workers.dev`
+   y est affichée. C'est ton app, avec comptes et admin.
+
+En cas d'échec, l'étape en rouge dit quoi corriger : secret manquant
+(étape « Vérifier les secrets Cloudflare »), ou permission D1
+manquante sur le token (étape « Créer ou réutiliser la base D1 » →
+édite le token dans Cloudflare, ajoute Account → D1 → Edit, puis
+mets à jour le secret `CLOUDFLARE_API_TOKEN` si un nouveau token est
+émis, et relance le workflow).
 
 ### Développement local
 
