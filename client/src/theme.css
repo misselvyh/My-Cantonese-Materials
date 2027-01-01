@@ -3185,3 +3185,84 @@ html[data-theme="masculine-light"] .fontsel button{border-radius:10px}
   .fontsel button{min-width:34px;padding:4px 4px}
   .langsel button{padding:6px 6px}
 }
+
+/* ---------- Culture illustrations + slimmer phone menu + nav icons
+   (Lam, 2027-01-01) ----------
+   Culture: one generated scene per culture theme on each card,
+   like the vocabulary thumbnails (pastel, sober masculine version
+   swapped by applyTheme, lazy-loaded), as a banner over the note
+   with its scene label; the tab hero uses the flower-fair scene.
+   Menu: on phones the header is two slim rows — 36px controls,
+   then a plain 44px tab row (no heavy pill container) — about
+   89px total instead of ~110px, labels whole in EN/FR/中文.
+   Icons: one distinct pictogram per tab, same grid/stroke/size,
+   active tab bolder and filled, identical in every theme. */
+.card.culture-card{flex-direction:column;padding:0;overflow:hidden}
+.study-card-fig{position:relative;margin:0;flex:none}
+.study-card-img{display:block;width:100%;height:148px;object-fit:cover;
+  object-position:50% 42%}
+.study-card-chip{position:absolute;left:10px;bottom:10px;
+  display:inline-flex;align-items:center;gap:5px;max-width:calc(100% - 20px);
+  padding:4px 10px;border-radius:999px;border:1px solid var(--line);
+  background:color-mix(in srgb,var(--card) 90%,transparent);
+  color:var(--ink);font-size:calc(12.5px * var(--font-scale,1));
+  font-weight:800;line-height:1.25}
+.study-card-chip .ic{width:13px;height:13px;flex:none;color:var(--rose-d)}
+.culture-card .study-card-body{padding:14px 16px 16px}
+.culture-hero-img{object-position:50% 38%}
+html[data-theme="dark"] .study-card-img,
+html[data-theme="dark"] .culture-hero-img{filter:brightness(.94)}
+html[data-theme="masculine"] .study-card-img,
+html[data-theme="masculine"] .culture-hero-img{filter:brightness(.94) saturate(.88)}
+html[data-theme="masculine-light"] .study-card-img,
+html[data-theme="masculine-light"] .culture-hero-img{filter:saturate(.92)}
+@media (max-width:760px){.study-card-img{height:128px}}
+
+/* Navigation iconography: homogeneous size/alignment, clear
+   active state (filled pill + bolder glyph + strong label). */
+.mainnav button{font-weight:650}
+.mainnav .ic{width:16px;height:16px;flex:none}
+.mainnav button[aria-selected="true"]{font-weight:850}
+.mainnav button[aria-selected="true"] .ic{stroke-width:2.05}
+.mainnav button:focus-visible{outline:2px solid var(--rose);outline-offset:1px}
+.mainnav button .nav-avatar{border-radius:999px;object-fit:cover}
+.mainnav button[aria-selected="true"] .nav-avatar{
+  box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--rose)}
+
+@media (max-width:1024px){
+  .topbar-in{gap:4px;row-gap:3px;
+    padding-top:calc(3px + env(safe-area-inset-top,0px));padding-bottom:3px;
+    padding-left:8px;padding-right:8px}
+  .brand{min-height:36px;padding:0}
+  .brand .seal{width:27px;height:27px;font-size:15px;border-radius:9px}
+  .sign-out-top{width:36px;min-height:36px;height:36px;padding:0}
+  .sign-out-top .ic{width:16px;height:16px}
+  .fontsel{padding:2px}
+  .fontsel button{min-width:33px;min-height:32px;padding:3px 5px;font-size:12px}
+  .fontsel #font-up{font-size:14.5px}
+  .theme-toggle{width:36px;height:36px}
+  .theme-toggle .ic{width:16px;height:16px}
+  .langsel{padding:2px}
+  .langsel button{padding:4px 7px;min-height:30px;font-size:11.5px}
+  /* Plain tab row: the container pill goes, only the active tab
+     is filled — lighter proportion, 44px touch targets kept. */
+  .mainnav{background:transparent;border:0;padding:0;gap:1px;
+    border-radius:0}
+  .mainnav button,.mainnav button:nth-child(2){
+    min-height:44px;padding:4px 1px;gap:2px;border-radius:12px;
+    font-size:10.5px;line-height:1.05;justify-content:center}
+  .mainnav .ic{width:17px;height:17px}
+  .mainnav button .nav-avatar{width:19px;height:19px}
+  .mainnav button[aria-selected="true"]{
+    background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line)}
+  .lesson-toolbar,.controls,.searchbar{
+    top:calc(92px + env(safe-area-inset-top,0px))}
+}
+@media (max-width:760px){
+  .mainnav button{font-size:10px}
+}
+@media (max-width:400px){
+  .mainnav button{font-size:9.5px}
+  .fontsel button{min-width:31px}
+  .langsel button{padding:4px 5px}
+}

@@ -11,6 +11,7 @@ import gamesImg from "./assets/games-characters.webp";
 import gamesSoberImg from "./assets/games-sober.webp";
 import { LESSON_IMAGES, LESSON_IMAGE_FALLBACK, LESSON_IMAGES_SOBER, LESSON_IMAGE_FALLBACK_SOBER } from "./lesson-images";
 import { VOCAB_HERO_IMAGE, VOCAB_HERO_SOBER_IMAGE, VOCAB_THEME_IMAGES, VOCAB_THEME_IMAGES_SOBER, vocabThemeFor } from "./vocab-images";
+import { CULTURE_HERO_IMAGE, CULTURE_HERO_SOBER_IMAGE, CULTURE_THEME_IMAGES, CULTURE_THEME_IMAGES_SOBER, cultureThemeFor } from "./culture-images";
 import { TEACHER_NOTES, REGION_VOCAB, REGION_CULTURE, LESSON_REGION_LINKS, regionVocabFor, regionNotesForLesson } from "./teacher-notes";
 import { toHongKongTraditional, playableAudioUrl, audioUrlLabel, isGoogleDriveUrl, firstNoteOccurrences, planVocabMerge, vocabIdentity, regionThemeCats, TYPICAL_HK_CAT, TYPICAL_GUANGDONG_CAT, filterStudyNotes, roleOf, canDeleteAccount, canSetRole, manualResetCodeAvailable, shouldPauseSpontaneousPlay, shouldResumeInBackground, clampFontScale, stepFontScale, navLabelFlex, studyCardHeading, FONT_SCALE_STEPS } from "./app-features";
 import { DEFAULT_MODULE_SETTINGS, PACKAGE_REGISTRY, EXPRESSIONS, normalizeModuleSettings, applyLiteraryJyutping, translateLineOffline, pickCedictGloss, cleanGloss, isBadGloss } from "./offline-modules";
@@ -440,6 +441,12 @@ Object.assign(I18N.en, {
   openLessonBtn: "Open the lesson",
   noGrammarMatch: "No grammar focus matches.",
   noCultureMatch: "No culture note matches.",
+  cultureImg_yumcha: "Yum cha & dim sum", cultureImg_streetfood: "Cha chaan teng & street snacks",
+  cultureImg_soup: "Slow soup & herbal tea", cultureImg_transport: "Trams & ferries",
+  cultureImg_oldstreets: "Old streets & arcades", cultureImg_estate: "Estate & market life",
+  cultureImg_festival: "Festivals & flower fair", cultureImg_lion: "Lion dance & dragon boats",
+  cultureImg_stage: "Opera & Cantopop stage", cultureImg_harbour: "Harbour & skyline",
+  cultureImg_weather: "Typhoons & humid days", cultureImg_language: "One language, two cities",
   roleLearner: "Learner", roleAdmin: "Admin",
   roleSuperAdmin: "Super-admin", roleLabel: "Role",
   roleSaved: "Role updated.",
@@ -471,6 +478,12 @@ Object.assign(I18N.fr, {
   openLessonBtn: "Ouvrir la leçon",
   noGrammarMatch: "Aucun point de grammaire ne correspond.",
   noCultureMatch: "Aucune note de culture ne correspond.",
+  cultureImg_yumcha: "Yum cha & dim sum", cultureImg_streetfood: "Cha chaan teng & snacks de rue",
+  cultureImg_soup: "Soupe lente & thé médicinal", cultureImg_transport: "Tramways & ferries",
+  cultureImg_oldstreets: "Vieilles rues & arcades", cultureImg_estate: "Cités & marchés",
+  cultureImg_festival: "Fêtes & marché aux fleurs", cultureImg_lion: "Danse du lion & bateaux-dragons",
+  cultureImg_stage: "Opéra cantonais & Cantopop", cultureImg_harbour: "Baie & skyline",
+  cultureImg_weather: "Typhons & jours humides", cultureImg_language: "Une langue, deux villes",
   roleLearner: "Apprenant", roleAdmin: "Admin",
   roleSuperAdmin: "Super-admin", roleLabel: "Rôle",
   roleSaved: "Rôle mis à jour.",
@@ -502,6 +515,12 @@ Object.assign(I18N.zh, {
   openLessonBtn: "打開呢一課",
   noGrammarMatch: "冇符合嘅文法重點。",
   noCultureMatch: "冇符合嘅文化筆記。",
+  cultureImg_yumcha: "飲茶食點心", cultureImg_streetfood: "茶餐廳同街頭小食",
+  cultureImg_soup: "老火湯同涼茶", cultureImg_transport: "電車同渡輪",
+  cultureImg_oldstreets: "舊街同騎樓", cultureImg_estate: "屋邨同街市生活",
+  cultureImg_festival: "節日同花市", cultureImg_lion: "醒獅同龍舟",
+  cultureImg_stage: "粵劇同廣東歌舞台", cultureImg_harbour: "海港同天際線",
+  cultureImg_weather: "打風同潮濕天", cultureImg_language: "一種語言，兩個城市",
   roleLearner: "學員", roleAdmin: "管理員",
   roleSuperAdmin: "超級管理員", roleLabel: "角色",
   roleSaved: "角色已更新。",
@@ -2524,7 +2543,21 @@ var ICONS={
   x:'<path d="m6 6 12 12M18 6 6 18" stroke-width="2.4"/>',
   medal:'<circle cx="12" cy="14" r="5"/><path d="m12 11.5 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 13.8 11 13.5zM8.5 10 5 3h5l2 4 2-4h5l-3.5 7"/>',
   lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>',
-  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>'
+  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  /* Navigation set (Lam, 2027-01-01: menu iconography reworked):
+     one distinct, immediately readable pictogram per tab, same
+     24px grid and stroke as the rest of the set — open book
+     (Lessons), flashcards (Vocabulary), pencil (Grammar),
+     lantern (Culture), gamepad (Games), beamed notes (Music),
+     wrench (Tools), person (Profile), shield-check (Admin).
+     No duplicates, no emoji, identical in every theme. */
+  openbook:'<path d="M12 6c-1.8-1.6-4.2-2.4-8-2.4v14.4c3.8 0 6.2.8 8 2.4 1.8-1.6 4.2-2.4 8-2.4V3.6c-3.8 0-6.2.8-8 2.4z"/><path d="M12 6v14.4"/>',
+  flashcards:'<rect x="7" y="5" width="13" height="15" rx="2"/><path d="M4 16.5v-11A1.5 1.5 0 0 1 5.5 4H17"/><path d="M10.5 10h6M10.5 13.5h4"/>',
+  pennib:'<path d="M13.8 6.2l4 4L8.5 19.5H4.5v-4z"/><path d="M15.3 4.7l1.6-1.6a2.12 2.12 0 0 1 3 3l-1.6 1.6"/><path d="M3.5 21.5h17"/>',
+  lantern:'<path d="M9 2.8h6M12 2.8V5"/><ellipse cx="12" cy="11.5" rx="7" ry="6.5"/><path d="M8.6 5.9c-1.7 3.4-1.7 7.8 0 11.2M15.4 5.9c1.7 3.4 1.7 7.8 0 11.2"/><path d="M12 18v3.2M9.6 21.2h4.8"/>',
+  gamepad:'<path d="M7.5 8h9a5 5 0 0 1 4.9 6l-.7 2.6a3 3 0 0 1-5.2 1.5L14.2 16H9.8l-1.3 2.1a3 3 0 0 1-5.2-1.5L2.6 14A5 5 0 0 1 7.5 8z"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="15.8" cy="11.2" r=".9" fill="currentColor" stroke="none"/><circle cx="18" cy="13.4" r=".9" fill="currentColor" stroke="none"/>',
+  wrench:'<path d="M20.2 6.8a5 5 0 0 1-6.6 4.7L6 19.1a2.1 2.1 0 0 1-3-3l7.6-7.6A5 5 0 0 1 15.3 2l-2.4 2.4 1 2.4 2.4 1z"/>',
+  user:'<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.8-3.8 3.8-5.7 7.5-5.7s6.7 1.9 7.5 5.7"/>'
 };
 /* Sober masculine themes (dark and light): decorative pictograms get
    straighter equivalents — compass instead of the flower, target
@@ -3744,7 +3777,7 @@ function renderSignOutTop(){
   }
 }
 function renderNav(){
-  var navIcons={lessons:"book",vocab:"languages",grammar:"pen",culture:"flower",games:"flower",music:"music",tools:"tools",myspace:"heart",admin:"pen"};
+  var navIcons={lessons:"openbook",vocab:"flashcards",grammar:"pennib",culture:"lantern",games:"gamepad",music:"music",tools:"wrench",myspace:"user",admin:"shield"};
   /* The Admin tab only appears for a signed-in account with admin
      rights (super-admin with changed password, or promoted
      profile) — never for guests, learners or the owner alone. */
@@ -5574,7 +5607,23 @@ function studyCardHTML(item,kind){
       +(kind==="culture"?"":" · "+esc(LESSONS[item.lesson].t))+"</p>" : "";
   var titleTr=item.admin?"":' data-tr="'+esc(heading)+'"';
   var textTr=item.admin?"":' data-tr="'+esc(item.text)+'"';
-  return '<article class="card study-card"><div class="study-card-body">'
+  /* Culture illustrations (Lam, 2027-01-01), generated like the
+     vocabulary ones: one pastel scene per culture theme (sober
+     version in masculine themes, swapped by applyTheme), matched
+     from title/text/sub-theme, lazy-loaded. Grammar cards keep
+     their text-only layout. */
+  var cultureImg="";
+  if(kind==="culture"){
+    var cTheme=cultureThemeFor(item);
+    cultureImg='<figure class="study-card-fig"><img class="study-card-img" '
+      +themedImgAttrs(CULTURE_THEME_IMAGES[cTheme],CULTURE_THEME_IMAGES_SOBER[cTheme])
+      +' alt="'+esc(t("cultureImg_"+cTheme))+'" title="'+esc(t("cultureImg_"+cTheme))
+      +'" width="640" height="456" loading="lazy" decoding="async">'
+      +'<figcaption class="study-card-chip">'+icon("lantern")
+      +esc(t("cultureImg_"+cTheme))+"</figcaption></figure>";
+  }
+  return '<article class="card study-card'+(kind==="culture"?" culture-card":"")+'">'
+    +cultureImg+'<div class="study-card-body">'
     +(badges?'<div class="tags">'+badges+"</div>":"")
     +(heading?'<h3 class="study-title"'+titleTr+">"+esc(heading)+"</h3>":"")
     +'<p class="study-text"'+textTr+">"+esc(item.text)+"</p>"
@@ -5679,7 +5728,8 @@ function renderCultureShell(){
   subThemes.sort();
   $("view-culture").innerHTML='<div class="wrap"><section class="block" style="margin-top:26px">'
     +'<div class="games-hero vocab-hero"><div class="games-hero-txt"><h2>'
-    +esc(t("cultureTitle"))+"</h2></div></div>"
+    +esc(t("cultureTitle"))+'</h2></div>'
+    +'<img class="games-hero-img culture-hero-img" '+themedImgAttrs(CULTURE_HERO_IMAGE,CULTURE_HERO_SOBER_IMAGE)+' alt="" loading="lazy" decoding="async"></div>'
     +studySearchHTML("culture-q",t("cultureSearchPh"),cultureState.q)
     +'<div class="filters">'
     +'<div><label for="culture-theme">'+esc(t("themeFilter"))+'</label>'
