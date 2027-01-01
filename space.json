@@ -1,0 +1,8 @@
+{
+  "description": "My Cantonese Materials learning app with lessons, vocabulary search, games and saved progress.",
+  "entry": "client/dist/index.html",
+  "name": "My Cantonese Materials",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "my-cantonese-materials-app"
+}
