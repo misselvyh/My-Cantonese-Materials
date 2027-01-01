@@ -942,9 +942,7 @@ function assertNotLocked(lockedUntil: Date | null): void {
       1,
       Math.ceil((lockedUntil.getTime() - Date.now()) / 60_000),
     );
-    throw new Error(
-      `Too many failed attempts. Try again in about ${minutes} minute${minutes > 1 ? "s" : ""}.`,
-    );
+    throw new Error(`AUTH_LOCKED:${minutes}`);
   }
 }
 
@@ -1261,13 +1259,38 @@ async function requireSuperAdmin(
   return actor;
 }
 
+/* Learner lookup by sign-in identifier: username, or email when
+ * the identifier contains "@" (usernames never do). Both are
+ * case-insensitive; email goes through the hashed email_key. */
+async function findProfileByIdentifier(
+  ctx: Ctx,
+  identifier: string,
+): Promise<ProfileRow | undefined> {
+  const db = ctx.db<typeof schema>();
+  const trimmed = identifier.trim();
+  const [profile] = trimmed.includes("@")
+    ? await db
+        .select()
+        .from(schema.profiles)
+        .where(
+          eq(schema.profiles.emailKey, await sha256Hex(normalizeEmail(trimmed))),
+        )
+        .limit(1)
+    : await db
+        .select()
+        .from(schema.profiles)
+        .where(eq(schema.profiles.usernameKey, usernameKeyOf(trimmed)))
+        .limit(1);
+  return profile;
+}
+
 async function requireSession(
   ctx: Ctx,
   authToken: string | undefined,
 ): Promise<Session> {
   const session = await resolveSession(ctx, authToken);
   if (!session)
-    throw new Error("Sign in first (Profile tab), then try again.");
+    throw new Error("AUTH_SESSION_EXPIRED");
   return session;
 }
 
@@ -4763,6 +4786,14 @@ export const Actions = {
               createdAt: row.createdAt.toISOString(),
               updatedAt: row.updatedAt.toISOString(),
             })),
+          /* Deletion tombstones travel with the backup too
+             (2027-01-02): restoring must reproduce "these lyrics
+             were deleted", not resurrect them from the bundled
+             snapshot. Additive field — older backup files without
+             it still restore exactly as before. */
+          deletedLyrics: !sections.lyrics ? [] : lyrics
+            .filter((row) => !row.lyricsText.trim())
+            .map((row) => row.videoId),
         },
         extra: sections.extra
           ? {
@@ -5060,24 +5091,77 @@ export const Actions = {
       }
 
       if (args.sections.lyrics) {
-        if (args.mode === "replace") await db.delete(schema.songLyrics);
-        for (const song of lyricsIn) {
+        const validLyrics = lyricsIn.filter((song) => {
           const videoId = backupStr(song.videoId, 20).trim();
           const text = backupStr(song.text, 6000).trim();
-          if (videoId.length < 6 || text.length < 2) continue;
-          const values = {
-            videoId,
-            title: backupStr(song.title, 200),
-            artist: backupStr(song.artist, 200),
-            lyricsText: text,
-            annotationJson: JSON.stringify(backupRecord(song.annotations)),
-            updatedAt: backupDate(song.updatedAt) ?? now,
-          };
-          await db
-            .insert(schema.songLyrics)
-            .values({ ...values, createdAt: backupDate(song.createdAt) ?? now })
-            .onConflictDoUpdate({ target: schema.songLyrics.videoId, set: values });
-          counts.lyrics++;
+          return videoId.length >= 6 && text.length >= 2;
+        });
+        /* Anti-wipe guard (2027-01-02): a "replace" restore whose
+           file carries no usable lyrics (wrong file, lyrics section
+           exported empty…) must never delete the lyrics already
+           stored — that is exactly how a restore can look like an
+           erasure. Skip the section and say so instead. */
+        let skipLyrics = false;
+        if (args.mode === "replace" && !validLyrics.length) {
+          const existing = await db
+            .select({ text: schema.songLyrics.lyricsText })
+            .from(schema.songLyrics);
+          if (existing.some((row) => row.text.trim())) {
+            skipLyrics = true;
+            warnings.push(
+              "Lyrics section skipped: the file contains no lyrics, so the lyrics already stored were kept instead of being replaced by nothing.",
+            );
+          }
+        }
+        if (!skipLyrics) {
+          if (args.mode === "replace") await db.delete(schema.songLyrics);
+          for (const song of validLyrics) {
+            const videoId = backupStr(song.videoId, 20).trim();
+            const text = backupStr(song.text, 6000).trim();
+            const values = {
+              videoId,
+              title: backupStr(song.title, 200),
+              artist: backupStr(song.artist, 200),
+              lyricsText: text,
+              annotationJson: JSON.stringify(backupRecord(song.annotations)),
+              updatedAt: backupDate(song.updatedAt) ?? now,
+            };
+            await db
+              .insert(schema.songLyrics)
+              .values({ ...values, createdAt: backupDate(song.createdAt) ?? now })
+              .onConflictDoUpdate({ target: schema.songLyrics.videoId, set: values });
+            counts.lyrics++;
+          }
+          /* Deletion tombstones from the backup (additive field;
+             absent in older files): reproduce the deletions so the
+             bundled snapshot does not resurrect deleted lyrics.
+             A song restored with text above always wins. */
+          const restoredIds = new Set(
+            validLyrics.map((song) => backupStr(song.videoId, 20).trim()),
+          );
+          const deletedIn = Array.isArray(content.deletedLyrics)
+            ? content.deletedLyrics
+            : [];
+          for (const rawId of deletedIn.slice(0, 5000)) {
+            const videoId =
+              typeof rawId === "string" ? rawId.trim().slice(0, 20) : "";
+            if (videoId.length < 6 || restoredIds.has(videoId)) continue;
+            await db
+              .insert(schema.songLyrics)
+              .values({
+                videoId,
+                title: "",
+                artist: "",
+                lyricsText: "",
+                annotationJson: "{}",
+                createdAt: now,
+                updatedAt: now,
+              })
+              .onConflictDoUpdate({
+                target: schema.songLyrics.videoId,
+                set: { lyricsText: "", annotationJson: "{}", updatedAt: now },
+              });
+          }
         }
       }
 
@@ -5461,9 +5545,10 @@ export const Actions = {
 
   signIn: defineAction({
     description:
-      "Signs in with username + password (no anti-bot check at sign-in — registration only): 'admin' opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the first-configuration code is also required while the default is active; a forgotten custom admin password is recovered with the default password plus a generated one-time recovery code — owner-generated in Muse or Cloudflare secret, 60-minute expiry, single use), any other username opens that learner profile with its individual progress. Failed attempts are slowed by the progressive lockout.",
+      "Signs in with username or email + password, case-insensitive (no anti-bot check at sign-in — registration only; failures return the same generic AUTH_INVALID_CREDENTIALS code whether the account exists or not, AUTH_LOCKED:<minutes> during the progressive lockout, and the client localises every auth error — raw technical errors are never shown): 'admin' (or the admin account's email) opens the administrator account (default password must be changed at first sign-in; from outside the owner's Muse the first-configuration code is also required while the default is active; a forgotten custom admin password is recovered with the default password plus a generated one-time recovery code — owner-generated in Muse or Cloudflare secret, 60-minute expiry, single use), any other username opens that learner profile with its individual progress. Failed attempts are slowed by the progressive lockout.",
     request: z.object({
-      username: z.string().trim().min(1).max(40),
+      // Username OR email address (case-insensitive).
+      username: z.string().trim().min(1).max(200),
       password: z.string().min(1).max(200),
       setupCode: z.string().trim().max(60).default(""),
     }),
@@ -5474,11 +5559,31 @@ export const Actions = {
       mustChangePassword: z.boolean(),
     }),
     async handler(ctx, args) {
-      const usernameKey = usernameKeyOf(args.username);
+      const identifier = args.username.trim();
+      const usernameKey = usernameKeyOf(identifier);
       const db = ctx.db<typeof schema>();
-      const generic = new Error("Incorrect username or password.");
+      const generic = new Error("AUTH_INVALID_CREDENTIALS");
+      /* Username or email (Lam, 2027-01-02): usernames cannot
+         contain "@" (registration rule), so an identifier with
+         one is an email. The admin account is recognised by its
+         stored email too; a learner profile by its hashed
+         email_key. Same generic failure, same per-account
+         lockout, whichever identifier was typed. */
+      const email = identifier.includes("@")
+        ? normalizeEmail(identifier)
+        : "";
+      let asAdmin = usernameKey === "admin";
+      if (email && !asAdmin) {
+        const existingAdmin = await loadAdminAccount(ctx);
+        if (existingAdmin?.email) {
+          const adminEmail = normalizeEmail(
+            await decryptField(ctx, existingAdmin.email),
+          );
+          asAdmin = adminEmail !== "" && adminEmail === email;
+        }
+      }
 
-      if (usernameKey === "admin") {
+      if (asAdmin) {
         const ownerHere = Boolean(ctx.viewer?.isOwner);
         // Preconfigured super-admin: always present (created on
         // first load / here), never dependent on who asks first.
@@ -5537,9 +5642,7 @@ export const Actions = {
         if (admin.isDefault === 1 && !ownerHere && !codeOk) {
           // Correct default password but no setup code: does not
           // count toward the lockout (mobile keyboards, first visit).
-          throw new Error(
-            "First admin sign-in from here also needs the first-configuration code issued to the owner through her Muse (or a generated one-time recovery code). Enter it below and sign in again.",
-          );
+          throw new Error("AUTH_SETUP_CODE_REQUIRED");
         }
         // A generated/env code used for the first sign-in is
         // consumed too (the static first-configuration code
@@ -5557,11 +5660,7 @@ export const Actions = {
         };
       }
 
-      const [profile] = await db
-        .select()
-        .from(schema.profiles)
-        .where(eq(schema.profiles.usernameKey, usernameKey))
-        .limit(1);
+      const profile = await findProfileByIdentifier(ctx, identifier);
       if (!profile) {
         await verifyPassword(args.password, DUMMY_PASSWORD_HASH);
         throw generic;
@@ -5699,7 +5798,7 @@ export const Actions = {
         throw new Error("Use the admin password change for the admin account.");
       const profile = session.profile;
       if (!(await verifyPassword(args.currentPassword, profile.passwordHash)))
-        throw new Error("The current password is incorrect.");
+        throw new Error("AUTH_INVALID_CREDENTIALS");
       validateNewPassword(args.newPassword, profile.username, false);
       const db = ctx.db<typeof schema>();
       await db
@@ -5734,7 +5833,7 @@ export const Actions = {
         args.currentPassword.trim().toLowerCase() === "admin"
           ? true
           : await verifyPassword(args.currentPassword, admin.passwordHash);
-      if (!currentOk) throw new Error("The current password is incorrect.");
+      if (!currentOk) throw new Error("AUTH_INVALID_CREDENTIALS");
       validateNewPassword(args.newPassword, "admin", true);
       const db = ctx.db<typeof schema>();
       await db
@@ -5755,7 +5854,8 @@ export const Actions = {
     description:
       "Password-reset request for a learner account (no anti-bot check). When an email provider is configured (Admin → Users, e.g. Brevo with a verified sender domain), a one-time code is issued and emailed automatically the moment the learner asks — no manual admin action, and the code is never shown in Admin. The manual Admin → Users issuance is only the fallback when no provider is configured or the send fails; every automatic attempt is traced (email_status/email_error) for the admin. Anti-abuse throttles: no new automatic code within 10 minutes of a sent one, at most 5 automatic sends per account per 24 hours. Always answers the same way whether or not the account exists. For the admin account, only the verified Space owner gets the direct reset path.",
     request: z.object({
-      username: z.string().trim().min(1).max(40),
+      // Username OR email address (case-insensitive).
+      username: z.string().trim().min(1).max(200),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -5763,7 +5863,8 @@ export const Actions = {
       adminAccount: z.boolean(),
     }),
     async handler(ctx, args) {
-      const usernameKey = usernameKeyOf(args.username);
+      const identifier = args.username.trim();
+      const usernameKey = usernameKeyOf(identifier);
       if (usernameKey === "admin")
         return {
           ok: true,
@@ -5771,11 +5872,7 @@ export const Actions = {
           adminAccount: true,
         };
       const db = ctx.db<typeof schema>();
-      const [profile] = await db
-        .select()
-        .from(schema.profiles)
-        .where(eq(schema.profiles.usernameKey, usernameKey))
-        .limit(1);
+      const profile = await findProfileByIdentifier(ctx, identifier);
       if (profile) {
         const requests = await db
           .select()
@@ -5882,7 +5979,8 @@ export const Actions = {
     description:
       "Sets a new learner password with the one-time code emailed automatically on request (or issued manually by the administrator as fallback; 48-hour expiry, 5 wrong attempts burn the code, single use; the account is signed out everywhere).",
     request: z.object({
-      username: z.string().trim().min(1).max(40),
+      // Username OR email address (case-insensitive).
+      username: z.string().trim().min(1).max(200),
       code: z.string().trim().min(4).max(40),
       newPassword: z.string().min(1).max(200),
     }),
@@ -5892,13 +5990,7 @@ export const Actions = {
         "This code is invalid or expired. Ask the administrator for a new one.",
       );
       const db = ctx.db<typeof schema>();
-      const [profile] = await db
-        .select()
-        .from(schema.profiles)
-        .where(
-          eq(schema.profiles.usernameKey, usernameKeyOf(args.username)),
-        )
-        .limit(1);
+      const profile = await findProfileByIdentifier(ctx, args.username);
       if (!profile) throw invalid;
       const requests = await db
         .select()
