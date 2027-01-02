@@ -2074,3 +2074,35 @@ documentée dans le README. Aucun secret/e-mail/chemin local dans le zip
   intégration Worker + D1 simulée depuis les vraies migrations,
   suite complète sans régression). What's New non modifié
   (fonction admin, pas une nouveauté apprenant majeure).
+
+## NMT diagnostic tab crash on mobile (2027-01-02)
+
+Lam's S23 Ultra (Android Chrome, edu-lang.workers.dev) showed
+"Aw, Snap" when running the NMT diagnostic, with no trace in the
+admin error logs: the renderer died before any after-the-fact
+report could leave. Root causes addressed: the worker loaded
+tokenizer + graph + 1.4 GB external data into the JS heap at once
+(Promise.all) before ORT copied weights into GPU/WASM memory;
+logits/KV/feed tensors were left to the GC; the main thread
+materialised the cached 1.4 GB file as a Blob just to measure it
+and created fresh multi-MB runtime Blob URLs per line; CC-CEDICT
+stayed resident next to the session. Fixes: sequential worker
+loads (external data last, JS copies dropped after session
+creation, no CPU mem arena/pattern), per-step tensor disposal,
+bounded diagnostic generation (96 tokens), strict one-line
+serialisation, dictionaries released before loading and reloaded
+after, worker terminated after the run / each light line,
+WebGPU required on constrained devices (no WASM heap load),
+mobile warning + light one-line-at-a-time resumable diagnostic
+(same run id, per-line buttons), full run behind a confirm on
+constrained devices, no auto full run after install or on JSON
+export there. Crash trace: server breadcrumbs (error log, source
+NMT, level info) written and awaited BEFORE the run and each
+line, finished/paused/failed at the end; progress persisted
+locally before each line; a run still "running" on the next load
+is logged once as NMT_DIAGNOSTIC_INTERRUPTED and shown in
+Admin → Packages with partial results. Same marker/breadcrumb
+principle for the model download. Confidence threshold and the
+>=4/5 criterion unchanged; no fabricated [NMT] trace. Whether
+the full 5-line run now survives on Lam's S23 can only be proven
+on her device after deployment; the light mode is the safe path.

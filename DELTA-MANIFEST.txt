@@ -1,22 +1,18 @@
-Delta — Admin error logs (2027-01-02)
-Base: last pushed state (all previous deltas pushed)
-Files: 16 (new/modified only)
-Deletions: none
-Secrets: none
+Delta 2027-01-02 — NMT diagnostic tab crash on mobile (S23 Ultra "Aw, Snap")
++ crash breadcrumbs in admin error logs. No file deletions.
+Push these files over the current GitHub state, then let the
+Cloudflare workflow deploy as usual. No new migration, no secret.
 
-DATA-PLAN.md
-README.md
-client/src/App.tsx
-client/src/error-logs.test.ts
-client/src/legacy.ts
-client/src/sticky-search.test.ts
-client/src/theme.css
-cloudflare/migrations/0005_error_logs.sql
-cloudflare/worker/error-logs.test.ts
-cloudflare/worker/index.ts
-cloudflare/worker/schema.ts
-drizzle/0032_error_logs.sql
-drizzle/meta/_journal.json
-server/src/actions.ts
-server/src/error-log.ts
-server/src/schema.ts
+Modified files:
+- DATA-PLAN.md
+- client/src/App.tsx
+- client/src/app-features.test.ts
+- client/src/legacy.ts
+- client/src/nmt-diagnostics.test.ts
+- client/src/nmt-diagnostics.ts
+- client/src/nmt-worker.js
+- client/src/nmt.ts
+- client/src/offline-dict.ts
+- server/src/actions.ts
+
+Deletions: none.
