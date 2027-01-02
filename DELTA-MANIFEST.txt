@@ -1,18 +1,41 @@
-Delta 2027-01-02 — NMT diagnostic tab crash on mobile (S23 Ultra "Aw, Snap")
-+ crash breadcrumbs in admin error logs. No file deletions.
+Delta 2027-01-02 — NMT backend fix (asyncify wasm assets) +
+backend-failure logging/run-stop + fallback translation quality.
 Push these files over the current GitHub state, then let the
 Cloudflare workflow deploy as usual. No new migration, no secret.
+IMPORTANT deletions: remove the three JSEP wasm parts listed
+below from the repo (replaced by the asyncify parts).
+
+Root cause (Lam's nmt_diagnostic.json, 5/5 LOW_CONFIDENCE):
+onnxruntime-web 1.31.1 WebGPU bundle expects the asyncify
+wasm; the shipped JSEP factory has no webgpuInit, so the
+backend never initialised. After deploy: run the light
+diagnostic line by line on the phone; criterion unchanged
+(>=4/5 in [NMT] or [TRANSLATION_MEMORY]). Saved confidence
+threshold -1.5 is preserved and shown next to the -1.2
+default in Admin -> Packages; change it there if wanted.
+
+New files:
+- client/src/assets/nmt/ort-wasm-asyncify-0.bin
+- client/src/assets/nmt/ort-wasm-asyncify-1.bin
+- client/src/assets/nmt/ort-wasm-asyncify-2.bin
+- client/src/nmt-backend.test.ts
 
 Modified files:
 - DATA-PLAN.md
-- client/src/App.tsx
-- client/src/app-features.test.ts
 - client/src/legacy.ts
-- client/src/nmt-diagnostics.test.ts
+- client/src/lyrics-module.ts
+- client/src/lyrics-module.test.ts
 - client/src/nmt-diagnostics.ts
+- client/src/nmt-diagnostics.test.ts
 - client/src/nmt-worker.js
 - client/src/nmt.ts
-- client/src/offline-dict.ts
+- client/src/offline-modules.ts
+- client/src/offline-modules.test.ts
+- client/src/publishable-assets.test.ts
+- cloudflare/vite.config.ts
 - server/src/actions.ts
 
-Deletions: none.
+Deletions:
+- client/src/assets/nmt/ort-wasm-jsep-0.bin
+- client/src/assets/nmt/ort-wasm-jsep-1.bin
+- client/src/assets/nmt/ort-wasm-jsep-2.bin

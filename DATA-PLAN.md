@@ -2106,3 +2106,52 @@ principle for the model download. Confidence threshold and the
 >=4/5 criterion unchanged; no fabricated [NMT] trace. Whether
 the full 5-line run now survives on Lam's S23 can only be proven
 on her device after deployment; the light mode is the safe path.
+
+## NMT backend never initialised: wrong wasm assets (2027-01-02)
+
+Lam's exported nmt_diagnostic.json (light run completed 5/5,
+passCount 0) proved the exact cause: every line failed with
+"load_failed: ONNX session failed (webgpu: no available
+backend found. ERR: [webgpu] TypeError: $(...).webgpuInit is
+not a function)", path LOW_CONFIDENCE, model/device null —
+while the model (1,414,912,441 bytes) and tokenizer were
+installed, WebGPU had an adapter and the toggle was on.
+Root cause: onnxruntime-web 1.31.1's WebGPU bundle
+(ort.webgpu.bundle.min.mjs) embeds the ASYNCIFY wasm factory
+and expects ort-wasm-simd-threaded.asyncify.wasm; the app
+shipped the JSEP .wasm/.mjs (split parts) and forced them
+through wasmPaths, and the JSEP factory defines no
+webgpuInit. Fix: ship the asyncify wasm split into three
+<10 MB parts (sha256 ca319e95…2944ec, byte-identical to the
+installed package), delete the JSEP parts, override only
+wasmPaths.wasm (never the .mjs — the bundle's embedded
+asyncify factory must run), in the Muse build and the
+Cloudflare/Vite build alike (same source, ?url rewrite).
+Proof available here: automated coherence tests (bundle
+expects asyncify, defines webgpuInit; JSEP factory has none;
+shipped parts reassemble byte-identically) plus actually
+instantiating the asyncify factory with the shipped wasm
+bytes and asserting webgpuInit is a function. A real WebGPU
+session + the ≥4/5 [NMT]/[TRANSLATION_MEMORY] criterion can
+only be proven on Lam's S23 after deployment.
+Backend-init failures are now classified backend_unavailable,
+logged once to Admin → Error logs (source NMT, code
+NMT_BACKEND_INIT_FAILED, exact error), shown to the admin
+with a clear message, and stop the diagnostic/validation
+run at that line instead of repeating on all 5; an explicit
+new run gets one fresh attempt. Confidence threshold: the
+-1.2 default stands (null/empty saved values fall back to
+it); Lam's saved -1.5 is an explicit admin value, preserved
+and now displayed saved/default in the diagnostic panel —
+not silently overwritten, criterion unchanged.
+Fallback quality (Lam: "Traduction toujours erronée"): with
+NMT down the 5 lines fell back to word-by-word gibberish
+("pair couple quite via", "no meat"). Improved-rules
+fallback strengthened with general lyric vocabulary and
+reusable constituent phrases (never whole diagnostic lines),
+dictionary alternatives ("also / all") no longer leak into
+displayed translations, and a low-confidence generated line
+can no longer overwrite a better stored translation on save.
+Low confidence stays admin/trace-only (grey dot for
+learners). What's New unchanged (admin/backend fix, no new
+learner feature). Tests: 342 green.
