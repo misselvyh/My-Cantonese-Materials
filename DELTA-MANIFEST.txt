@@ -1,0 +1,22 @@
+Delta — Admin error logs (2027-01-02)
+Base: last pushed state (all previous deltas pushed)
+Files: 16 (new/modified only)
+Deletions: none
+Secrets: none
+
+DATA-PLAN.md
+README.md
+client/src/App.tsx
+client/src/error-logs.test.ts
+client/src/legacy.ts
+client/src/sticky-search.test.ts
+client/src/theme.css
+cloudflare/migrations/0005_error_logs.sql
+cloudflare/worker/error-logs.test.ts
+cloudflare/worker/index.ts
+cloudflare/worker/schema.ts
+drizzle/0032_error_logs.sql
+drizzle/meta/_journal.json
+server/src/actions.ts
+server/src/error-log.ts
+server/src/schema.ts

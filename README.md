@@ -107,6 +107,18 @@ authentifié SPF/DKIM, clé API stockée chiffrée). L'émission manuelle
 par un admin ne sert qu'en cas d'échec d'envoi ; la trace des envois
 est visible dans l'Admin.
 
+## Logs d'erreurs
+
+Admin → **Logs d'erreurs** (admin et super-admin) : échecs récents
+serveur/Worker, client, connexion, e-mail, NMT et playlist, avec
+recherche, filtres source/niveau/période, détail dépliable et
+copiable, chargement progressif et vidage avec confirmation.
+Capture réelle et bornée : déduplication des erreurs identiques,
+500 événements / 30 jours maximum, purge automatique. Masquage
+systématique à l'écriture : jamais de mot de passe, code à usage
+unique, clé API, token, e-mail complet d'utilisateur ni donnée
+personnelle dans les logs.
+
 ## Sauvegarde
 
 Admin → Sauvegarde : export **sélectif par sections** (leçons,

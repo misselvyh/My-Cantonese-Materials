@@ -25,7 +25,7 @@
 
 ## Context provenance
 - `Oui, progression sauvegardée entre visites` (verbatim build request; the one change vs the existing app)
-- `Reprendre intégralement l'app existante « My Cantonese Materials » (slug my-cantonese-materials : interface anglais par défaut, sélecteur EN/FR/中文, 41 leçons intégrées des 2 livres 實用視聽華語 et Modern Cantonese Book, 858 répliques, 44 audios d'origine + voix cantonaise sinon, synchro audio/script, recherche vocabulaire 1 712 entrées dédupliquées, 5 jeux Ninchanese-style) mais en version avec stockage serveur : progression des leçons, XP, niveaux, langue choisie et résultats de jeux sauvegardés entre visites.` (parent handoff; defines scope: faithful port + server persistence, nothing redesigned or dropped)
+- `Reprendre intégralement l'app existante « My Cantonese Materials » (slug my-cantonese-materials : interface anglais par défaut, sélecteur EN/FR/中文, 41 leçons intégrées des 2 livres 實用視聽華語 et Modern Cantonese Book, 858 répliques, 44 audios d'origine + voix cantonaise sinon, synchro audio/script, recherche vocabulaire 1 712 entrées dédupliquées, 5 jeux ludiques) mais en version avec stockage serveur : progression des leçons, XP, niveaux, langue choisie et résultats de jeux sauvegardés entre visites.` (parent handoff; defines scope: faithful port + server persistence, nothing redesigned or dropped)
 - `Données vocabulaire source : ~/workspace/cantonese-vocab/vocabulaire.json ; site d'origine https://sites.google.com/view/mycantonesematerials pour les leçons/audios si besoin de les récupérer à nouveau.` (parent handoff; fallback sources — not needed, see below)
 
 ## Tested sources
@@ -1959,3 +1959,118 @@ documentée dans le README. Aucun secret/e-mail/chemin local dans le zip
 - Same lot: Google Drive shared audio links are normalized to the
   direct-download form `https://drive.google.com/uc?export=download&id=<id>`
   at save/playback; no Drive API or credential is involved.
+
+## 2027-01-01 — Culture illustrations, phone menu proportion, nav icons
+
+- Culture illustrations generated the same way as the vocabulary
+  ones: four 3x2 contact sheets from `media.image_gen` (two soft
+  pastel with young women characters, two sober slate/steel-blue/
+  teal with young men), inspected panel by panel, cropped to
+  twelve 640x456 WebP scenes per style in `client/src/assets/culture/`
+  and `client/src/assets/culture-sober/` (yum cha, cha chaan teng,
+  slow soup/herbal tea, tram/ferry, old streets/arcades, estate/
+  market, festival/flower fair, lion dance, opera/Cantopop stage,
+  harbour, typhoon weather, one-language-two-cities chat). No text
+  in the images; characters rather than animals.
+- `client/src/culture-images.ts` matches each culture note to a
+  scene from title/text/sub-theme (English whole-word + Cantonese
+  character keywords, specific scenes win ties, language fallback),
+  mirroring `vocab-images.ts`. Cards show the scene as a lazy-loaded
+  banner with its EN/FR/中文 label chip; masculine themes swap to
+  the sober scene via the existing `data-sober-src` mechanism; the
+  Culture hero uses the flower-fair scene. Lesson titles stay
+  hidden on culture cards.
+- Phone menu proportion: header slimmed to two rows (36px controls
+  + plain 44px tab row, no pill container) — measured in the mobile
+  probe against the previous ~110px. Nav iconography: one distinct
+  SVG pictogram per tab (open book, flashcards, pen nib, lantern,
+  gamepad, music notes, wrench, person, shield-check), same grid,
+  stroke and size, bolder filled active state, no emoji.
+
+## 2027-01-01 — Lyrics toggles labelled, hidden layers leave no gap
+
+- Lam's feedback on the icon-only lyrics toggles: not
+  understandable at first glance. The Playlist > Lyrics
+  show/hide buttons (Chinese characters, jyutping, translation,
+  vocabulary, teacher's note) and Copy now carry their short
+  explicit EN/FR/中文 text label, the pictogram only
+  accompanying it; 44px targets, clean wrap on phones, clear
+  active/inactive state, copy check-mark feedback keeps the
+  label.
+- Hidden layers occupy no space at all: a hidden layer is not
+  rendered (no visibility:hidden, no reserved height), a line
+  whose every layer is hidden/empty is dropped from the lyrics
+  grid instead of leaving an empty gap, and
+  `.lyrics-line:empty,.lyrics-lines:empty{display:none}` guards
+  the fully-hidden case.
+
+## 2027-01-02 — Lyrics "effacés après push" + erreur promesse Cloudflare + auth
+
+- Diagnostic vérifié en direct sur la version déployée
+  (my-cantonese-materials.edu-lang.workers.dev) : les paroles
+  restaurées sont intactes dans D1 (9 chansons avec texte, 0
+  tombstone, badges hasLyrics cohérents). Aucun chemin du
+  déploiement ne supprime de lignes (migrations CREATE IF NOT
+  EXISTS / ADD COLUMN, réparation schéma, workflow).
+- Cause racine de la fausse disparition + erreur de connexion :
+  promesse `schemaReady` mise en cache au niveau module dans le
+  Worker, réutilisée entre requêtes — incompatible avec
+  handle_cross_request_promise_resolution (compatibility_date
+  2025-09-01) : les requêtes suivantes attendaient une promesse
+  qui ne pouvait jamais se résoudre. Corrigé : booléen synchrone
+  partagé, chaque requête crée sa propre promesse ; réparation
+  schéma en batch D1 (latence à froid réduite).
+- Garde-fous déploiement : ensure-d1 refuse de créer une base si
+  l'existante n'est pas identifiable sans ambiguïté (liste
+  illisible, doublons de nom, id illisible) ; d1-counts compte
+  paroles/comptes/progressions/leçons avant migrations et fait
+  échouer le workflow si un compteur baisse après déploiement ;
+  import backup "replace" sans paroles dans le fichier ne purge
+  plus les paroles stockées ; tombstones de suppression exportés/
+  restaurés (champ additif deletedLyrics) ; badges paroles
+  réessayés côté client avant repli sur le snapshot bundlé.
+- Auth : connexion par nom d'utilisateur OU e-mail (insensible à
+  la casse, apprenants et admins, admin aussi par son e-mail),
+  erreurs génériques localisées EN/FR/中文 via codes stables
+  (AUTH_INVALID_CREDENTIALS identique compte inconnu / mauvais
+  mot de passe, AUTH_LOCKED:<minutes>, AUTH_SESSION_EXPIRED,
+  AUTH_SETUP_CODE_REQUIRED ; toute erreur technique devient le
+  message générique serveur/réseau). Verrouillage progressif et
+  anti-énumération conservés.
+- Tests : 304 verts (survie au redéploiement champ par champ,
+  deux requêtes Worker successives connexion incluse, gardes
+  scripts avec faux wrangler, auth username/email/échecs
+  génériques/verrouillage).
+
+
+## 2027-01-02 — Admin → Logs d'erreurs
+
+- Demande Lam : « Dans panel admin ajouter fonctionnalité pour
+  visualiser les logs d'erreurs », surface déployée Cloudflare/D1
+  comprise.
+- Nouvel onglet Admin → Logs d'erreurs (admin et super-admin,
+  enforcement serveur sur lecture/effacement) : date/heure,
+  source (serveur/client/connexion/e-mail/NMT/playlist), niveau,
+  message, contexte (action/page/code), détail dépliable,
+  recherche + filtres source/niveau/période, chargement
+  progressif (25 par page), copie du détail, vidage avec
+  confirmation explicite. Seule la barre de recherche est fixe.
+- Capture réelle : wrapper d'erreurs sur toutes les actions
+  (serveur), échecs d'authentification et de code de
+  réinitialisation à la source (sans identifiant/mot de
+  passe/code), échecs d'envoi e-mail one-time code dans
+  sendProviderEmail (provider + refus seulement), erreurs client
+  via reportClientError borné/anti-spam (window.onerror,
+  unhandledrejection, lecteur playlist, téléchargement NMT),
+  échecs Worker (validation dispatch, proxy NMT, assets/blobs).
+- Persistance : table error_logs (migration Muse 0032, migration
+  Cloudflare 0005 idempotente + auto-réparation schéma Worker),
+  déduplication par empreinte (occurrences), rétention 500
+  événements / 30 jours purgée à l'écriture.
+- Confidentialité : masquage systématique à l'écriture
+  (server/src/error-log.ts) — jamais mot de passe, code à usage
+  unique, clé API, token, e-mail complet ni donnée personnelle.
+- Tests : 316 verts (masquage/filtres/rétention/accès/capture,
+  intégration Worker + D1 simulée depuis les vraies migrations,
+  suite complète sans régression). What's New non modifié
+  (fonction admin, pas une nouveauté apprenant majeure).
