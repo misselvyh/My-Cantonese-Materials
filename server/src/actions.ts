@@ -7298,7 +7298,11 @@ const rawActions = {
       "Records a client-side failure reported by the app itself (uncaught error, unhandled rejection, playlist player failure, NMT model download failure) in the admin error log. Bounded and anti-spam: short fields only, client/playlist/nmt sources only, identical reports de-duplicated, a global per-minute cap, and every field masked server-side (never a password, code, key, token or full email). Always answers ok so error reporting can never break the app.",
     request: z.object({
       source: z.enum(["client", "playlist", "nmt"]).default("client"),
-      level: z.enum(["warn", "error"]).default("error"),
+      /* "info" carries crash breadcrumbs (NMT diagnostic /
+         download started, line N in progress, finished): written
+         BEFORE the heavy work and awaited, so a tab that dies
+         mid-run still leaves a started-without-finished trace. */
+      level: z.enum(["info", "warn", "error"]).default("error"),
       message: z.string().trim().min(1).max(500),
       code: z.string().trim().max(80).default(""),
       page: z.string().trim().max(120).default(""),
