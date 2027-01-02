@@ -19,7 +19,46 @@ import { z } from "zod";
 import { Actions } from "../../server/src/actions";
 import type { Ctx } from "../space-sdk-shim/index";
 import { ensureSchema, type D1Like } from "./schema";
+import {
+  ERROR_LOG_DEDUPE_WINDOW_MS,
+  ERROR_LOG_MAX_AGE_MS,
+  ERROR_LOG_MAX_ROWS,
+  sanitizeErrorLog,
+  type ErrorLogInput,
+} from "../../server/src/error-log";
 import { handleNmtModelProxy, withSecurityHeaders } from "./nmt-proxy";
+/* Same value as client/src/build-version.ts (pinned by test):
+   shown in Admin → Packages and sent as X-App-Build so a
+   stale cached bundle is identifiable at a glance. */
+export const APP_BUILD_VERSION = "2027-01-02.4-nmt-matmulnbits";
+
+/** Cache policy for static assets (Lam, 2027-01-02: old bundle
+ *  after deploy): the HTML shell must always revalidate so a
+ *  new deploy is picked up immediately; Vite's hashed /assets/*
+ *  files are immutable. No service worker is registered. */
+export function withAssetCacheHeaders(
+  response: Response,
+  url: URL,
+): Response {
+  const headers = new Headers(response.headers);
+  headers.set("x-app-build", APP_BUILD_VERSION);
+  const contentType = headers.get("content-type") || "";
+  if (url.pathname.startsWith("/assets/")) {
+    headers.set("cache-control", "public, max-age=31536000, immutable");
+  } else if (
+    contentType.includes("text/html") ||
+    url.pathname === "/" ||
+    url.pathname.endsWith(".html")
+  ) {
+    headers.set("cache-control", "no-cache, must-revalidate");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 interface R2Like {
   put(
     key: string,
@@ -116,6 +155,75 @@ async function ensureDbSchema(env: Env): Promise<void> {
   if (schemaRepaired) return;
   await ensureSchema(env.DB);
   schemaRepaired = true;
+}
+
+
+/* ---------------- Error log (Admin → Error logs) ----------------
+ * Worker-level failures (dispatch validation, blobs, NMT proxy,
+ * assets) are recorded in the same D1 error_logs table the admin
+ * panel reads. Action handler failures are already recorded by
+ * the wrapper in server/src/actions.ts, so they are not logged
+ * twice here. Same rules as everywhere: masked at write time,
+ * fingerprint de-duplication, 500 rows / 30 days retention, and
+ * recording never breaks the request it describes. */
+async function recordWorkerErrorLog(
+  env: Env,
+  input: ErrorLogInput,
+): Promise<void> {
+  try {
+    await ensureDbSchema(env);
+    const entry = sanitizeErrorLog(input);
+    const now = Date.now();
+    const recent = await env.DB.prepare(
+      "SELECT id, occurrences, updated_at FROM error_logs WHERE fingerprint = ? ORDER BY updated_at DESC LIMIT 1",
+    )
+      .bind(entry.fingerprint)
+      .first<{ id: string; occurrences: number; updated_at: number }>();
+    if (recent && now - recent.updated_at < ERROR_LOG_DEDUPE_WINDOW_MS) {
+      await env.DB.prepare(
+        "UPDATE error_logs SET occurrences = ?, updated_at = ? WHERE id = ?",
+      )
+        .bind(recent.occurrences + 1, now, recent.id)
+        .run();
+    } else {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      const id = [...bytes]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      await env.DB.prepare(
+        `INSERT INTO error_logs
+           (id, source, level, message, code, action, page, context,
+            fingerprint, occurrences, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      )
+        .bind(
+          id,
+          entry.source,
+          entry.level,
+          entry.message,
+          entry.code,
+          entry.action,
+          entry.page,
+          entry.context,
+          entry.fingerprint,
+          now,
+          now,
+        )
+        .run();
+    }
+    await env.DB.prepare("DELETE FROM error_logs WHERE updated_at < ?")
+      .bind(now - ERROR_LOG_MAX_AGE_MS)
+      .run();
+    await env.DB.prepare(
+      `DELETE FROM error_logs WHERE id NOT IN
+         (SELECT id FROM error_logs ORDER BY updated_at DESC LIMIT ?)`,
+    )
+      .bind(ERROR_LOG_MAX_ROWS)
+      .run();
+  } catch {
+    // Logging never breaks the original request.
+  }
 }
 
 /* ---------------- Blob storage (generated-voice audio) ---------------- */
@@ -344,19 +452,43 @@ async function handleAction(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST")
     return json({ error: "Method not allowed." }, 405);
   const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES)
+  if (raw.length > MAX_BODY_BYTES) {
+    await recordWorkerErrorLog(env, {
+      source: "server",
+      level: "warn",
+      message: "Action request too large",
+      code: "REQUEST_TOO_LARGE",
+      action: "/api/actions",
+    });
     return json({ error: "Request too large." }, 413);
+  }
   let body: { action?: unknown; args?: unknown };
   try {
     body = JSON.parse(raw) as typeof body;
   } catch {
+    await recordWorkerErrorLog(env, {
+      source: "server",
+      level: "warn",
+      message: "Invalid JSON body on /api/actions",
+      code: "INVALID_JSON",
+      action: "/api/actions",
+    });
     return json({ error: "Invalid JSON body." }, 400);
   }
   const name = typeof body.action === "string" ? body.action : "";
   const def = (Actions as Record<string, (typeof Actions)[keyof typeof Actions]>)[
     name
   ];
-  if (!def) return json({ error: `Unknown action: ${name}` }, 404);
+  if (!def) {
+    await recordWorkerErrorLog(env, {
+      source: "server",
+      level: "warn",
+      message: `Unknown action: ${name.slice(0, 80)}`,
+      code: "UNKNOWN_ACTION",
+      action: "/api/actions",
+    });
+    return json({ error: `Unknown action: ${name}` }, 404);
+  }
   let args: unknown;
   try {
     args = def.request.parse(body.args ?? {});
@@ -367,6 +499,13 @@ async function handleAction(request: Request, env: Env): Promise<Response> {
             .map((i) => `${i.path.join(".") || "request"}: ${i.message}`)
             .join("; ")
         : "Invalid request.";
+    await recordWorkerErrorLog(env, {
+      source: "server",
+      level: "warn",
+      message: `Invalid request for action ${name}: ${message}`,
+      code: "INVALID_REQUEST",
+      action: name,
+    });
     return json({ error: message }, 400);
   }
   try {
@@ -375,13 +514,23 @@ async function handleAction(request: Request, env: Env): Promise<Response> {
     // Validate the response shape when possible; never break a
     // working action over a schema drift — log and return as-is.
     const checked = def.response.safeParse(result);
-    if (!checked.success)
+    if (!checked.success) {
       console.error(`Response schema mismatch in ${name}:`, checked.error);
+      await recordWorkerErrorLog(env, {
+        source: "server",
+        level: "error",
+        message: `Response schema mismatch in action ${name}`,
+        code: "RESPONSE_SCHEMA_MISMATCH",
+        action: name,
+      });
+    }
     return json({ result: checked.success ? checked.data : result });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unexpected server error.";
     console.error(`Action ${name} failed:`, error);
+    /* Already recorded in Admin → Error logs by the wrapper in
+       server/src/actions.ts — not logged twice here. */
     return json({ error: message }, 400);
   }
 }
@@ -389,6 +538,31 @@ async function handleAction(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    try {
+      return await routeRequest(request, env, url);
+    } catch (error) {
+      await recordWorkerErrorLog(env, {
+        source: "server",
+        level: "error",
+        message:
+          error instanceof Error ? error.message : "Unexpected Worker error",
+        code: error instanceof Error ? error.name : "WORKER_ERROR",
+        action: url.pathname.slice(0, 80),
+        context:
+          error instanceof Error && error.stack
+            ? { detail: error.stack.split("\n").slice(0, 6).join("\n") }
+            : undefined,
+      });
+      return json({ error: "Unexpected server error." }, 500);
+    }
+  },
+};
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+  url: URL,
+): Promise<Response> {
     if (url.pathname === "/api/actions") return handleAction(request, env);
     if (url.pathname.startsWith("/api/blobs/")) {
       if (request.method !== "GET" && request.method !== "HEAD")
@@ -404,9 +578,28 @@ export default {
        download no longer depends on the device reaching
        huggingface.co / its Xet CDN cross-origin. */
     const nmtProxy = await handleNmtModelProxy(request);
-    if (nmtProxy) return nmtProxy;
+    if (nmtProxy) {
+      if (nmtProxy.status >= 400) {
+        let detail = "";
+        try {
+          detail =
+            ((await nmtProxy.clone().json()) as { error?: string }).error ??
+            "";
+        } catch {
+          detail = "";
+        }
+        await recordWorkerErrorLog(env, {
+          source: "nmt",
+          level: nmtProxy.status >= 500 ? "error" : "warn",
+          message: detail || `NMT model proxy HTTP ${nmtProxy.status}`,
+          code: `NMT_PROXY_HTTP_${nmtProxy.status}`,
+          action: url.pathname.slice(0, 80),
+        });
+      }
+      return nmtProxy;
+    }
     if (url.pathname.startsWith("/api/"))
       return json({ error: "Not found." }, 404);
-    return withSecurityHeaders(await env.ASSETS.fetch(request));
-  },
-};
+    return withAssetCacheHeaders(
+      withSecurityHeaders(await env.ASSETS.fetch(request)), url);
+}
