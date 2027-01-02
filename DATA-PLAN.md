@@ -2155,3 +2155,107 @@ can no longer overwrite a better stored translation on save.
 Low confidence stays admin/trace-only (grey dot for
 learners). What's New unchanged (admin/backend fix, no new
 learner feature). Tests: 342 green.
+
+## 2027-01-02 — MatMulNBits/WebGPU, unified pipeline, lyrics editor
+
+Trace (export 2027-01-02T09:02:13Z, run diag-mye6x2rh-alndvg,
+light, completed 5/5 after resume, passCount 0): asyncify
+backend creates a real WebGPU session (load ~10-14 s), but
+lines 2-3 fail in OrtRun on MatMulNBits
+(/model/layers.0/mlp/up_proj/MatMul_Quant):
+"Failed to create a WebGPU compute pipeline:
+CreateComputePipelines failed with VK_ERROR_UNKNOWN"
+(Dawn/Vulkan). Lines 1/4/5 were PHRASE_TABLE, so NMT was
+never exercised there. Interruption log at line 2 worked.
+Saved confidence threshold still -1.5 (preserved, not
+overwritten; default -1.2).
+
+Research: Adreno WebGPU compute-pipeline failures are
+documented upstream —
+https://issues.chromium.org/issues/566593641 and
+https://issues.chromium.org/issues/568129676 (subgroupShuffle
+breakage on Adreno; ORT's wide-tile MatMulNBits kernel uses
+subgroup shuffles). ORT WebGPU EP options:
+https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html
+onnxruntime-web 1.31.1 bundle supports a caller-supplied
+GPUDevice, validationMode and buffer-cache modes (no
+disableFeatures), so the worker now requests its own device
+with every adapter feature EXCEPT subgroups /
+subgroup-size-control, forcing the non-subgroup MatMulNBits
+kernel, with validationMode basic, buffer caches disabled,
+sequential execution, basic graph optimisation, no CPU mem
+arena / mem pattern. Plausible, NOT proven on Lam's S23.
+
+Model variants (same onnx-community/HY-MT1.5-1.8B-ONNX):
+q4 ~1.41 GB (current, kept); q4f16 ~1.23 GB still
+MatMulNBits + shader-f16 + fp16 KV (worker hardcodes fp32
+KV) — not switched silently; fp16 ~3.65 GB too large for a
+phone. Admin backend choice (Packages): auto / webgpu /
+wasm. WASM is explicit-only on constrained phones, bounded
+(load 300 s, diagnostic 64 tokens), one line at a time,
+honest slow/memory warning; threads only when cross-origin
+isolated (no COOP/COEP added — would risk YouTube/Drive
+embeds). A backend failure (incl. MatMulNBits/VK_ERROR) is
+marked per device+build+backend choice; later lines/runs
+report it without reloading the 1.4 GB session. Switching
+backend, a new build, clear-trace or the explicit
+"Retry backend anyway" button allows a fresh attempt.
+Light diagnostic reuses ONE session between lines (freed on
+completion/failure, leaving Admin, or Free-session button);
+dictionaries are not reloaded next to a warm session.
+
+Diagnostic now forces the NMT path on all 5 lines (TM /
+phrase table bypassed, diagnostic only); passCount counts
+only real [NMT] lines, criterion ≥4/5 unchanged. Report
+schemaVersion 4, build version + backend stamped in state,
+trace lines (backend, forced_nmt) and breadcrumbs.
+
+Unified translation pipeline everywhere (TM → NMT if
+available → PHRASE_TABLE/IMPROVED_RULES → FALLBACK_DICT
+last): root causes of the old word-by-word outputs in the
+app were (1) the translation tool called the old
+word-by-word translateOffline directly — now unified sync
+pipeline while typing + NMT on explicit Translate;
+(2) lyrics save with unchanged text preserved stored
+annotations verbatim — now rank-based freshness
+(MANUAL>TM>NMT>PHRASE>IMPROVED>LOW_CONFIDENCE>FALLBACK,
+dictionary-residue " / " always upgraded, manual and stored
+NMT never downgraded); (3) lyrics display only reannotated
+no-path/FALLBACK lines — now also residue, low-confidence
+and exact TM/phrase-covered stale lines. Exact 5 excerpt
+lines regression-tested fluent with honest provenance.
+
+Cache: no service worker exists. Vite hashed /assets/* are
+immutable; the HTML shell now sends Cache-Control:
+no-cache, must-revalidate (Worker + _headers) and
+X-App-Build; build version 2027-01-02.4-nmt-matmulnbits is
+visible in Admin → Packages/diagnostic.
+
+Lyrics editor (Lam, same lot): dedicated "lyrics" source in
+Admin → Error logs (editor opened, regeneration
+started/finished/partial/failed/cancelled, save
+succeeded/failed/cancelled; title/videoId/lines/duration
+only, never lyrics content). Regeneration bug fixes:
+teacher note/region preserved, manual edits preserved,
+per-line backend failure keeps the offline line and
+continues (partial final state), cancel/failure leave
+existing annotations untouched and the editor usable.
+Visible progress bar (x/y lines × 3 languages, stage
+transcription·translation·notes or translation (NMT),
+language), cancellable, EN/FR/中文, themes respected.
+
+Tests: 361 green (client + cloudflare + server).
+Remaining proof, only on Lam's S23 after push/deploy:
+safe-device WebGPU session surviving the light diagnostic
+with ≥4/5 real [NMT], no line-2 crash; if WebGPU still
+fails, explicit WASM choice is the bounded fallback.
+
+Grammar tab (Lam, 2027-01-02): no lesson title, no book, no
+source line, no open-lesson link; book filter and
+lesson/title sorts removed (default order + CEFR sorts),
+search placeholder and search corpus no longer expose
+lesson/book. Line breaks in content are respected
+(white-space: pre-wrap on study/teacher/lyrics notes;
+note-block paragraphs joined with blank lines instead of a
+space; admin cultural-note text keeps internal newlines —
+zod trim only touches the ends).

@@ -1,41 +1,58 @@
-Delta 2027-01-02 — NMT backend fix (asyncify wasm assets) +
-backend-failure logging/run-stop + fallback translation quality.
-Push these files over the current GitHub state, then let the
-Cloudflare workflow deploy as usual. No new migration, no secret.
-IMPORTANT deletions: remove the three JSEP wasm parts listed
-below from the repo (replaced by the asyncify parts).
+My Cantonese Materials — delta 2027-01-02
+Build: 2027-01-02.4-nmt-matmulnbits
+Tests: 365 green, 0 fail (client + cloudflare + server)
 
-Root cause (Lam's nmt_diagnostic.json, 5/5 LOW_CONFIDENCE):
-onnxruntime-web 1.31.1 WebGPU bundle expects the asyncify
-wasm; the shipped JSEP factory has no webgpuInit, so the
-backend never initialised. After deploy: run the light
-diagnostic line by line on the phone; criterion unchanged
-(>=4/5 in [NMT] or [TRANSLATION_MEMORY]). Saved confidence
-threshold -1.5 is preserved and shown next to the -1.2
-default in Admin -> Packages; change it there if wanted.
-
-New files:
-- client/src/assets/nmt/ort-wasm-asyncify-0.bin
-- client/src/assets/nmt/ort-wasm-asyncify-1.bin
-- client/src/assets/nmt/ort-wasm-asyncify-2.bin
-- client/src/nmt-backend.test.ts
-
-Modified files:
+Modified/new files (23):
 - DATA-PLAN.md
+- client/src/App.tsx
+- client/src/app-features.test.ts
+- client/src/app-features.ts
+- client/src/build-version.ts
+- client/src/culture-images.test.ts
+- client/src/error-logs.test.ts
 - client/src/legacy.ts
-- client/src/lyrics-module.ts
 - client/src/lyrics-module.test.ts
-- client/src/nmt-diagnostics.ts
+- client/src/lyrics-module.ts
+- client/src/nmt-backend.test.ts
 - client/src/nmt-diagnostics.test.ts
+- client/src/nmt-diagnostics.ts
 - client/src/nmt-worker.js
 - client/src/nmt.ts
-- client/src/offline-modules.ts
 - client/src/offline-modules.test.ts
-- client/src/publishable-assets.test.ts
-- cloudflare/vite.config.ts
+- client/src/offline-modules.ts
+- client/src/theme.css
+- cloudflare/public/_headers
+- cloudflare/worker/index.ts
 - server/src/actions.ts
+- server/src/error-log.ts
+- server/src/schema.ts
 
-Deletions:
-- client/src/assets/nmt/ort-wasm-jsep-0.bin
-- client/src/assets/nmt/ort-wasm-jsep-1.bin
-- client/src/assets/nmt/ort-wasm-jsep-2.bin
+Deletions: none.
+No secrets. No migration.
+
+Contents:
+- NMT MatMulNBits/WebGPU: safe WebGPU device without subgroups,
+  bounded buffer caches, backend choice auto/webgpu/wasm in
+  Admin -> Packages, failed backend marked per device/build
+  (no per-line reload), light diagnostic reuses one session,
+  diagnostic forces real NMT on all 5 lines (criterion >=4/5
+  real [NMT] only).
+- Unified translation pipeline everywhere (TM -> NMT ->
+  phrase/rules -> dictionary last); stale word-by-word lyrics
+  upgraded on save/display; tool aligned. Exact 5 excerpt
+  lines regression-tested.
+- Cache: HTML no-cache, hashed assets immutable, X-App-Build,
+  build version visible in Admin. No service worker.
+- Lyrics editor: dedicated lyrics log source, regeneration
+  progress bar (cancellable, partial state), manual edits and
+  teacher notes preserved, backend failure never blocks editor.
+- Grammar tab: no lesson title/book/link, book filter and
+  lesson/title sorts removed. Line breaks respected in
+  grammar/culture/notes/lyrics display.
+
+After push + deploy, on the S23: Admin -> Packages, check
+build 2027-01-02.4-nmt-matmulnbits, run light diagnostic
+line by line. Proof still needed on device: WebGPU session
+surviving with >=4/5 real [NMT]. If WebGPU still fails,
+choose WASM explicitly (slow, one line at a time).
+Saved confidence threshold -1.5 preserved (default -1.2).
