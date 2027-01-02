@@ -29,8 +29,8 @@ describe("only the search bar is sticky, tab by tab", () => {
     const searches = legacy.match(/type="search"/g) ?? [];
     const wrappers = legacy.match(/sticky-search/g) ?? [];
     // Lessons, Vocabulary, Grammar/Culture helper, Music,
-    // Admin vocabulary, Admin lyrics.
-    expect(searches.length).toBe(6);
+    // Admin vocabulary, Admin lyrics, Admin error logs.
+    expect(searches.length).toBe(7);
     expect(wrappers.length).toBe(searches.length);
     expect(legacy).not.toContain("lesson-toolbar");
   });
@@ -89,7 +89,7 @@ describe("only the search bar is sticky, tab by tab", () => {
     ]);
   });
 
-  test("Admin: vocabulary and lyrics searches stick alone", () => {
+  test("Admin: vocabulary, lyrics and error-log searches stick alone", () => {
     ordered(legacy, [
       'class="sticky-search admin-searchbar"',
       'id="vq-q" type="search"',
@@ -106,6 +106,12 @@ describe("only the search bar is sticky, tab by tab", () => {
       'id="admin-lyrics-search"',
       'class="lyrics-filter-chips"',
       'class="admin-list"',
+    ]);
+    ordered(legacy, [
+      'id="admin-logs-search"',
+      'class="logs-filters"',
+      'id="admin-logs-count"',
+      'id="admin-logs-list"',
     ]);
   });
 

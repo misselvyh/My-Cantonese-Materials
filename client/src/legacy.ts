@@ -143,6 +143,9 @@ export interface AppServices {
   synthesizeSpeech: (text: string, gender: "f" | "m" | "", variant: number, jyutping?: string, ipa?: string) => Promise<any>;
   synthesizeSpeechBatch: (items: { text: string; gender: "f" | "m" | ""; variant: number; jyutping?: string; ipa?: string }[]) => Promise<any>;
   adminAudioCacheStatus: () => Promise<any>;
+  reportClientError: (args: { source: "client" | "playlist" | "nmt"; level: "warn" | "error"; message: string; code: string; page: string; detail: string }) => Promise<any>;
+  adminListErrorLogs: (args: { source: string; level: string; query: string; period: string; offset: number; limit: number }) => Promise<any>;
+  adminClearErrorLogs: () => Promise<any>;
   adminExportBackup: (sections: Record<string, boolean>) => Promise<any>;
   adminImportBackup: (mode: "merge" | "replace", sections: Record<string, boolean>, backup: Record<string, unknown>) => Promise<any>;
   getVoiceStatus: () => Promise<VoiceStatus>;
@@ -417,6 +420,86 @@ Object.assign(I18N.zh, {
   nmtWebgpuYes: "呢部裝置有 WebGPU（將來嘅 NMT 可以用；而家冇安裝任何模型）。",
   nmtWebgpuNo: "呢部裝置冇 WebGPU（將來嘅 NMT 只可以用慢嘅 WASM；而家冇安裝任何模型）。",
   toolPackageDisabled: "呢個套件俾管理員停用咗（Admin → 套件）；其他離線資料照樣用得。",
+});
+
+/* Error logs (Admin → Error logs, Lam 2027-01-02). */
+Object.assign(I18N.en, {
+  adminTabLogs: "Error logs",
+  logsTitle: "Error logs",
+  logsSub: "Recent server, client, sign-in, email, NMT and playlist failures. Secrets and personal data are masked before storage. Kept: the 500 most recent events, 30 days at most.",
+  logsSearchPh: "Search message, code, action, page…",
+  logsSource: "Source", logsLevel: "Level", logsPeriod: "Period",
+  logsAllSources: "All sources", logsAllLevels: "All levels",
+  logsSourceServer: "Server", logsSourceClient: "Client",
+  logsSourceAuth: "Sign-in", logsSourceEmail: "Email",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist",
+  logsLevelInfo: "Info", logsLevelWarn: "Warning", logsLevelError: "Error",
+  logsPeriodAll: "All periods", logsPeriod24h: "Last 24 hours",
+  logsPeriod7d: "Last 7 days", logsPeriod30d: "Last 30 days",
+  logsCount: "{a} shown · {b} matching · {c} stored",
+  logsEmpty: "No error recorded for these filters. Good news — or clear the search.",
+  logsLoading: "Loading error logs…",
+  logsLoadFailed: "The error logs could not be loaded.",
+  logsRefresh: "Refresh", logsClear: "Clear all logs",
+  logsClearConfirm: "Clear all error logs? This cannot be undone.",
+  logsClearConfirmBtn: "Yes, clear all", logsCleared: "Error logs cleared.",
+  logsCopy: "Copy detail", logsCopied: "Detail copied.",
+  logsCopyFailed: "Copy failed — select the detail text manually.",
+  logsDetail: "Detail", logsOccurrences: "×{n}",
+  logsFirstSeen: "First seen", logsLastSeen: "Last seen",
+  logsLoadMore: "Load more",
+});
+Object.assign(I18N.fr, {
+  adminTabLogs: "Logs d'erreurs",
+  logsTitle: "Logs d'erreurs",
+  logsSub: "Échecs récents serveur, client, connexion, e-mail, NMT et playlist. Secrets et données personnelles sont masqués avant stockage. Conservés : les 500 événements les plus récents, 30 jours au maximum.",
+  logsSearchPh: "Chercher message, code, action, page…",
+  logsSource: "Source", logsLevel: "Niveau", logsPeriod: "Période",
+  logsAllSources: "Toutes les sources", logsAllLevels: "Tous les niveaux",
+  logsSourceServer: "Serveur", logsSourceClient: "Client",
+  logsSourceAuth: "Connexion", logsSourceEmail: "E-mail",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist",
+  logsLevelInfo: "Info", logsLevelWarn: "Avertissement", logsLevelError: "Erreur",
+  logsPeriodAll: "Toutes les périodes", logsPeriod24h: "Dernières 24 h",
+  logsPeriod7d: "7 derniers jours", logsPeriod30d: "30 derniers jours",
+  logsCount: "{a} affichés · {b} correspondants · {c} stockés",
+  logsEmpty: "Aucune erreur enregistrée pour ces filtres. Bonne nouvelle — ou efface la recherche.",
+  logsLoading: "Chargement des logs d'erreurs…",
+  logsLoadFailed: "Les logs d'erreurs n'ont pas pu être chargés.",
+  logsRefresh: "Actualiser", logsClear: "Vider les logs",
+  logsClearConfirm: "Vider tous les logs d'erreurs ? C'est irréversible.",
+  logsClearConfirmBtn: "Oui, tout vider", logsCleared: "Logs d'erreurs vidés.",
+  logsCopy: "Copier le détail", logsCopied: "Détail copié.",
+  logsCopyFailed: "Copie impossible — sélectionne le détail manuellement.",
+  logsDetail: "Détail", logsOccurrences: "×{n}",
+  logsFirstSeen: "Première fois", logsLastSeen: "Dernière fois",
+  logsLoadMore: "Charger plus",
+});
+Object.assign(I18N.zh, {
+  adminTabLogs: "錯誤日誌",
+  logsTitle: "錯誤日誌",
+  logsSub: "最近嘅伺服器、用戶端、登入、電郵、NMT 同播放清單失敗。秘密同個人資料儲存前會先遮蔽。保留：最近 500 個事件，最多 30 日。",
+  logsSearchPh: "搜尋訊息、代碼、動作、頁面…",
+  logsSource: "來源", logsLevel: "級別", logsPeriod: "時段",
+  logsAllSources: "所有來源", logsAllLevels: "所有級別",
+  logsSourceServer: "伺服器", logsSourceClient: "用戶端",
+  logsSourceAuth: "登入", logsSourceEmail: "電郵",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "播放清單",
+  logsLevelInfo: "資訊", logsLevelWarn: "警告", logsLevelError: "錯誤",
+  logsPeriodAll: "所有時段", logsPeriod24h: "最近 24 小時",
+  logsPeriod7d: "最近 7 日", logsPeriod30d: "最近 30 日",
+  logsCount: "顯示 {a} · 符合 {b} · 已儲存 {c}",
+  logsEmpty: "呢啲篩選冇記錄到錯誤。好消息——或者清除搜尋。",
+  logsLoading: "載入錯誤日誌緊…",
+  logsLoadFailed: "載入唔到錯誤日誌。",
+  logsRefresh: "重新整理", logsClear: "清除所有日誌",
+  logsClearConfirm: "清除所有錯誤日誌？冇得還原。",
+  logsClearConfirmBtn: "係，全部清除", logsCleared: "錯誤日誌已清除。",
+  logsCopy: "複製詳情", logsCopied: "詳情已複製。",
+  logsCopyFailed: "複製唔到——請手動選取詳情文字。",
+  logsDetail: "詳情", logsOccurrences: "×{n}",
+  logsFirstSeen: "首次出現", logsLastSeen: "最近出現",
+  logsLoadMore: "載入更多",
 });
 
 /* Grammar / Culture tabs, roles, reset-email trace, lyrics copy
@@ -2095,7 +2178,7 @@ Object.assign(I18N.en, {
   savedNote: "Your progress, XP, language and game results are saved between visits.",
   avatarSaved: "Avatar saved in your space.",
   noListsYet: "Mark words with the bookmark, or create a list from the filters above (level, book, volume, category, search…). Your lists are saved in your space.",
-  adminSub: "Vocabulary, users, content, lyrics, packages, backup, settings.",
+  adminSub: "Vocabulary, users, content, lyrics, packages, backup, error logs, settings.",
   backupSub: "Export / restore one JSON file.",
   backupPrivacy: "Warning: if the user accounts section is chosen, the file contains personal information and password hashes — keep it private. API keys are never exported.",
   backupExportSections: "Sections to back up",
@@ -2115,7 +2198,7 @@ Object.assign(I18N.fr, {
   savedNote: "Ta progression, tes XP, ta langue et tes r\u00e9sultats de jeux sont sauvegard\u00e9s entre les visites.",
   avatarSaved: "Avatar sauvegard\u00e9 dans ton espace.",
   noListsYet: "Marque des mots avec le signet, ou cr\u00e9e une liste \u00e0 partir des filtres ci-dessus (niveau, livre, volume, cat\u00e9gorie, recherche\u2026). Tes listes sont sauvegard\u00e9es dans ton espace.",
-  adminSub: "Vocabulaire, utilisateurs, contenu, paroles, packages, sauvegarde, réglages.",
+  adminSub: "Vocabulaire, utilisateurs, contenu, paroles, packages, sauvegarde, logs d'erreurs, réglages.",
   backupSub: "Exporter / restaurer un fichier JSON.",
   backupPrivacy: "Attention : si la section comptes utilisateurs est choisie, le fichier contient des informations personnelles et des empreintes de mots de passe — garde-le privé. Les clés API ne sont jamais exportées.",
   backupExportSections: "Sections à sauvegarder",
@@ -2135,7 +2218,7 @@ Object.assign(I18N.zh, {
   savedNote: "\u4f60\u5605\u9032\u5ea6\u3001XP\u3001\u8a9e\u8a00\u540c\u904a\u6232\u6210\u7e3e\u6703\u55ba\u6bcf\u6b21\u8a2a\u554f\u4e4b\u9593\u4fdd\u5b58\u3002",
   avatarSaved: "\u982d\u50cf\u5df2\u4fdd\u5b58\u55ba\u4f60\u5605\u7a7a\u9593\u3002",
   noListsYet: "\u7528\u66f8\u7c64\u6a19\u8a18\u55d4\u8a5e\uff0c\u6216\u8005\u7528\u4e0a\u9762\u5605\u7be9\u9078\u5668\uff08\u7b49\u7d1a\u3001\u66f8\u3001\u518a\u3001\u985e\u5225\u3001\u641c\u5c0b\u2026\uff09\u5efa\u7acb\u6e05\u55ae\u3002\u4f60\u5605\u6e05\u55ae\u6703\u4fdd\u5b58\u55ba\u4f60\u5605\u7a7a\u9593\u3002",
-  adminSub: "詞彙、用戶、內容、歌詞、packages、備份、設定。",
+  adminSub: "詞彙、用戶、內容、歌詞、packages、備份、錯誤日誌、設定。",
   backupSub: "匯出／還原一個 JSON 檔案。",
   backupPrivacy: "注意：如果揀咗用戶帳戶部分，檔案會包含個人資料同密碼雜湊——請妥善保管。API 金鑰永遠唔會匯出。",
   backupExportSections: "要備份嘅部分",
@@ -2611,7 +2694,8 @@ var ICONS={
   lantern:'<path d="M9 2.8h6M12 2.8V5"/><ellipse cx="12" cy="11.5" rx="7" ry="6.5"/><path d="M8.6 5.9c-1.7 3.4-1.7 7.8 0 11.2M15.4 5.9c1.7 3.4 1.7 7.8 0 11.2"/><path d="M12 18v3.2M9.6 21.2h4.8"/>',
   gamepad:'<path d="M7.5 8h9a5 5 0 0 1 4.9 6l-.7 2.6a3 3 0 0 1-5.2 1.5L14.2 16H9.8l-1.3 2.1a3 3 0 0 1-5.2-1.5L2.6 14A5 5 0 0 1 7.5 8z"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="15.8" cy="11.2" r=".9" fill="currentColor" stroke="none"/><circle cx="18" cy="13.4" r=".9" fill="currentColor" stroke="none"/>',
   wrench:'<path d="M20.2 6.8a5 5 0 0 1-6.6 4.7L6 19.1a2.1 2.1 0 0 1-3-3l7.6-7.6A5 5 0 0 1 15.3 2l-2.4 2.4 1 2.4 2.4 1z"/>',
-  user:'<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.8-3.8 3.8-5.7 7.5-5.7s6.7 1.9 7.5 5.7"/>'
+  user:'<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.8-3.8 3.8-5.7 7.5-5.7s6.7 1.9 7.5 5.7"/>',
+  alert:'<path d="M12 3.5 22 20.5H2z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r=".9" fill="currentColor" stroke="none"/>'
 };
 /* Sober masculine themes (dark and light): decorative pictograms get
    straighter equivalents — compass instead of the flower, target
@@ -3774,6 +3858,50 @@ function lessonShort(i){ var l=DATA.lessons[i];
 
 /* ================= Navigation ================= */
 var view="lessons";
+/* Client error reporting (Admin → Error logs, Lam 2027-01-02):
+   uncaught errors, unhandled rejections, playlist-player and
+   NMT-download failures are sent to the bounded, masked,
+   anti-spam reportClientError action. Client-side guards first:
+   at most 10 reports per page load, the same message at most
+   once a minute, and reporting itself can never throw or loop.
+   Only the view name is sent as page context — never a URL with
+   parameters, form values or personal data. */
+var clientErrorReports=0;
+var clientErrorSeen={};
+function reportClientErrorLog(source,level,message,code,detail){
+  try{
+    if(clientErrorReports>=10) return;
+    var text=String(message||"Unknown client error").slice(0,500);
+    var key=source+"|"+(code||"")+"|"+text;
+    var now=Date.now();
+    if(clientErrorSeen[key]&&now-clientErrorSeen[key]<60000) return;
+    clientErrorSeen[key]=now;
+    clientErrorReports++;
+    services.reportClientError({
+      source:source,level:level||"error",message:text,
+      code:String(code||"").slice(0,80),page:view||"",
+      detail:String(detail||"").slice(0,1500)
+    }).catch(function(){});
+  }catch(e){ /* reporting must never break the app */ }
+}
+if(!window.__mcmErrorLogInstalled){
+  window.__mcmErrorLogInstalled=true;
+  window.addEventListener("error",function(ev){
+    var err=ev&&ev.error;
+    reportClientErrorLog("client","error",
+      (err&&err.message)||(ev&&ev.message)||"Uncaught client error",
+      (err&&err.name)||"WINDOW_ERROR",
+      err&&err.stack?String(err.stack).split("\n").slice(0,6).join("\n"):"");
+  });
+  window.addEventListener("unhandledrejection",function(ev){
+    var reason=ev&&ev.reason;
+    reportClientErrorLog("client","error",
+      (reason&&reason.message)||String(reason||"Unhandled rejection"),
+      (reason&&reason.name)||"UNHANDLED_REJECTION",
+      reason&&reason.stack
+        ?String(reason.stack).split("\n").slice(0,6).join("\n"):"");
+  });
+}
 var renderedViews={};
 function showView(v){
   /* Admin panel: visible and accessible only with admin rights.
@@ -8927,6 +9055,8 @@ function renderMusic(){
      through the whole playlist. */
   function onPlayerError(ev){
     var code=ev&&ev.data;
+    reportClientErrorLog("playlist","warn",
+      "YouTube player error "+String(code),"YT_PLAYER_"+String(code),"");
     if(code!==100&&code!==101&&code!==150&&code!==2&&code!==5) return;
     if(!musicState.wantPlaying&&!musicState.playing&&!musicPendingPlay) return;
     musicErrorSkips++;
@@ -9025,6 +9155,9 @@ function renderMusic(){
       }else{
         musicPlayerAttempts=0;
         musicLoadFailed=true;
+        reportClientErrorLog("playlist","error",
+          "Playlist player could not load (watchdog)",
+          "YT_PLAYER_LOAD_FAILED","");
         if(musicExplicitStart) ensureMusicHost();
         setMusicStatus("failed");
         paintToggleLoading();
@@ -9122,6 +9255,8 @@ function renderMusic(){
        message is the true last resort. */
     loadYouTubeApi(createPlayer,function(){
       musicLoadFailed=true;
+      reportClientErrorLog("playlist","error",
+        "Playlist player API could not load","YT_API_LOAD_FAILED","");
       if(musicExplicitStart) ensureMusicHost();
       /* Plain embed player with YouTube's own controls stays one
          tap away (Show player / pressing Play), so the playlist
@@ -12712,6 +12847,8 @@ var adminState={tab:"vocab",bookForm:null,lessonForm:null,bookFilter:"all",messa
   backupExportSections:{lessons:true,vocabulary:true,playlist:true,
     lyrics:true,extra:true,users:true},
   issuedCode:null,unreadMessages:0,
+  logsQuery:"",logsSource:"all",logsLevel:"all",logsPeriod:"all",
+  logsEntries:[],logsTotal:0,logsStored:0,logsLoaded:false,
   pkgDraft:null,pkgTestText:"冷風憂憂郁郁心裏吹",pkgTestLang:"",
   pkgTestResult:"",cultureForm:null};
 function refreshCatalogAndRender(message){
@@ -14574,7 +14711,12 @@ function bindPackagesAdmin(){
         if(progress) progress.hidden=true;
         refreshNmtModelCards();
         await refreshNmtDiagnostic();
-        if(status.state==="error") adminError(new Error(status.error));
+        if(status.state==="error"){
+          reportClientErrorLog("nmt","error",
+            "NMT model download failed: "+String(status.error||status.state),
+            "NMT_DOWNLOAD_FAILED",model.id||"");
+          adminError(new Error(status.error));
+        }
         /* Just installed: validate immediately with a real
            5-line diagnostic run (tagged after_install), so the
            first trace after installation is a current result,
@@ -14593,6 +14735,9 @@ function bindPackagesAdmin(){
       }).catch(function(e){
         btn.disabled=false;
         if(progress) progress.hidden=true;
+        reportClientErrorLog("nmt","error",
+          "NMT model download failed: "+String((e&&e.message)||e),
+          "NMT_DOWNLOAD_FAILED",model.id||"");
         adminError(e);
       });
     });
@@ -14786,6 +14931,7 @@ function adminTabsHTML(tab){
     ["lyrics","music","adminTabLyrics"],
     ["packages","tools","adminTabPackages"],
     ["backup","layers","adminTabBackup"],
+    ["logs","alert","adminTabLogs"],
     ["settings","pen","adminTabSettings"]];
   return '<nav class="admin-tabs" aria-label="Admin">'
     +tabs.map(function(p){
@@ -14958,12 +15104,18 @@ function renderAdmin(){
   if(tab==="backup"){
   html+=backupHTML();
   }
+  if(tab==="logs"){
+  html+='<h3 class="admin-sec">'+esc(t("logsTitle"))+"</h3>"
+    +'<p class="sub">'+esc(t("logsSub"))+"</p>"
+    +'<div id="admin-logs"><p class="sub">'+esc(t("logsLoading"))+"</p></div>";
+  }
   html+="</section></div>";
   el.innerHTML=html;
   labelInputs(el);
   bindAdmin(allBooks);
   loadAdminLyrics();
   if(tab==="users") loadAdminUsers();
+  if(tab==="logs") loadAdminErrorLogs();
   if(tab==="messages") loadAdminMessages();
   else refreshUnreadMessages();
 }
@@ -15283,6 +15435,236 @@ function loadAdminLyrics(){
     });
 }
 
+/* Admin → Error logs (Lam, 2027-01-02): recent masked failures
+   (server / client / sign-in / email / NMT / playlist) with
+   search, source/level/period filters, progressive loading,
+   expandable detail, copy-detail and clear-all with explicit
+   confirmation. Reading and clearing are enforced server-side
+   for admin sessions (adminListErrorLogs / adminClearErrorLogs);
+   this tab only exists inside the admin panel. Only the search
+   bar is sticky, like every other tab. */
+function errorLogSourceLabel(source){
+  return t({server:"logsSourceServer",client:"logsSourceClient",
+    auth:"logsSourceAuth",email:"logsSourceEmail",nmt:"logsSourceNmt",
+    playlist:"logsSourcePlaylist"}[source]||"logsSourceServer");
+}
+function errorLogLevelLabel(level){
+  return t({info:"logsLevelInfo",warn:"logsLevelWarn",
+    error:"logsLevelError"}[level]||"logsLevelError");
+}
+function errorLogDate(iso){
+  var d=new Date(iso);
+  if(isNaN(d.getTime())) return String(iso||"");
+  try{
+    return d.toLocaleString(
+      lang==="fr"?"fr-FR":lang==="zh"?"zh-CN":"en-GB",
+      {dateStyle:"medium",timeStyle:"medium"});
+  }catch(e){ return d.toISOString(); }
+}
+function errorLogDetailText(entry){
+  var lines=[
+    errorLogDate(entry.updatedAt)+" · "+errorLogSourceLabel(entry.source)
+      +" · "+errorLogLevelLabel(entry.level)
+      +(entry.occurrences>1?" · "+t("logsOccurrences",{n:entry.occurrences}):""),
+    entry.message||""
+  ];
+  if(entry.code) lines.push("Code: "+entry.code);
+  if(entry.action) lines.push("Action: "+entry.action);
+  if(entry.page) lines.push("Page: "+entry.page);
+  lines.push(t("logsFirstSeen")+": "+errorLogDate(entry.createdAt));
+  lines.push(t("logsLastSeen")+": "+errorLogDate(entry.updatedAt));
+  if(entry.context) lines.push(entry.context);
+  return lines.join("\n");
+}
+function loadAdminErrorLogs(){
+  var box=$("admin-logs"); if(!box) return;
+  function options(list,current){
+    return list.map(function(o){
+      return '<option value="'+o[0]+'"'
+        +(current===o[0]?" selected":"")+">"+esc(t(o[1]))+"</option>";
+    }).join("");
+  }
+  box.innerHTML=
+    '<div class="sticky-search admin-searchbar">'
+    +'<label class="admin-search-field">'
+    +'<input type="search" id="admin-logs-search" value="'
+    +esc(adminState.logsQuery)+'" placeholder="'
+    +esc(t("logsSearchPh"))+'" aria-label="'
+    +esc(t("logsSearchPh"))+'"></label></div>'
+    +'<div class="logs-filters">'
+    +'<label>'+esc(t("logsSource"))
+    +'<select id="admin-logs-source" aria-label="'+esc(t("logsSource"))+'">'
+    +options([["all","logsAllSources"],["server","logsSourceServer"],
+      ["client","logsSourceClient"],["auth","logsSourceAuth"],
+      ["email","logsSourceEmail"],["nmt","logsSourceNmt"],
+      ["playlist","logsSourcePlaylist"]],adminState.logsSource)
+    +"</select></label>"
+    +'<label>'+esc(t("logsLevel"))
+    +'<select id="admin-logs-level" aria-label="'+esc(t("logsLevel"))+'">'
+    +options([["all","logsAllLevels"],["error","logsLevelError"],
+      ["warn","logsLevelWarn"],["info","logsLevelInfo"]],
+      adminState.logsLevel)
+    +"</select></label>"
+    +'<label>'+esc(t("logsPeriod"))
+    +'<select id="admin-logs-period" aria-label="'+esc(t("logsPeriod"))+'">'
+    +options([["all","logsPeriodAll"],["24h","logsPeriod24h"],
+      ["7d","logsPeriod7d"],["30d","logsPeriod30d"]],
+      adminState.logsPeriod)
+    +"</select></label>"
+    +'<button type="button" class="toolbtn" id="admin-logs-refresh">'
+    +esc(t("logsRefresh"))+"</button>"
+    +'<button type="button" class="toolbtn alt" id="admin-logs-clear">'
+    +esc(t("logsClear"))+"</button>"
+    +"</div>"
+    +'<div id="admin-logs-confirm" hidden></div>'
+    +'<p class="voice-status" id="admin-logs-count" role="status"></p>'
+    +'<div id="admin-logs-list"><p class="sub">'
+    +esc(t("logsLoading"))+"</p></div>";
+  labelInputs(box);
+
+  var pageSize=25;
+  function paintList(){
+    var list=$("admin-logs-list"); if(!list) return;
+    var count=$("admin-logs-count");
+    if(count) count.textContent=t("logsCount",{
+      a:adminState.logsEntries.length,b:adminState.logsTotal,
+      c:adminState.logsStored});
+    if(!adminState.logsEntries.length){
+      list.innerHTML='<p class="sub">'+esc(t("logsEmpty"))+"</p>";
+      return;
+    }
+    list.innerHTML='<div class="admin-list logs-list">'
+      +adminState.logsEntries.map(function(entry,i){
+        var meta=[errorLogDate(entry.updatedAt),
+          errorLogSourceLabel(entry.source),
+          entry.code||"",entry.action||"",entry.page||""]
+          .filter(Boolean).join(" · ");
+        return '<div class="admin-row logs-row">'
+          +'<span class="admin-row-main">'
+          +'<b><span class="badge logs-level logs-level-'
+          +esc(entry.level)+'">'+esc(errorLogLevelLabel(entry.level))
+          +"</span> "+esc(entry.message)
+          +(entry.occurrences>1
+            ?' <span class="badge voice">'
+              +esc(t("logsOccurrences",{n:entry.occurrences}))+"</span>"
+            :"")
+          +"</b><small>"+esc(meta)+"</small>"
+          +'<details class="logs-detail"><summary>'
+          +esc(t("logsDetail"))+"</summary>"
+          +'<pre>'+esc(errorLogDetailText(entry))+"</pre></details>"
+          +"</span>"
+          +'<button type="button" class="toolbtn" data-logs-copy="'+i+'">'
+          +esc(t("logsCopy"))+"</button>"
+          +"</div>";
+      }).join("")+"</div>"
+      +(adminState.logsEntries.length<adminState.logsTotal
+        ?'<div class="form-actions"><button type="button" class="btn light"'
+          +' id="admin-logs-more">'+esc(t("logsLoadMore"))
+          +" ("+adminState.logsEntries.length+"/"+adminState.logsTotal
+          +")</button></div>"
+        :"");
+    list.querySelectorAll("[data-logs-copy]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var entry=adminState.logsEntries[+btn.dataset.logsCopy];
+        if(!entry) return;
+        var text=errorLogDetailText(entry);
+        function fallback(){
+          var area=document.createElement("textarea");
+          area.value=text; area.setAttribute("readonly","");
+          area.style.position="fixed"; area.style.opacity="0";
+          document.body.appendChild(area); area.select();
+          var ok=false;
+          try{ ok=document.execCommand("copy"); }catch(e){}
+          area.remove();
+          toast(t(ok?"logsCopied":"logsCopyFailed"));
+        }
+        if(navigator.clipboard&&navigator.clipboard.writeText)
+          navigator.clipboard.writeText(text)
+            .then(function(){ toast(t("logsCopied")); })
+            .catch(fallback);
+        else fallback();
+      });
+    });
+    var more=$("admin-logs-more");
+    if(more) more.addEventListener("click",function(){
+      more.disabled=true;
+      fetchPage(adminState.logsEntries.length,true);
+    });
+  }
+  function fetchPage(offset,append){
+    return services.adminListErrorLogs({
+      source:adminState.logsSource,level:adminState.logsLevel,
+      query:adminState.logsQuery,period:adminState.logsPeriod,
+      offset:offset,limit:pageSize
+    }).then(function(res){
+      if(!$("admin-logs-list")) return;
+      adminState.logsEntries=append
+        ?adminState.logsEntries.concat(res.entries||[])
+        :(res.entries||[]);
+      adminState.logsTotal=res.total||0;
+      adminState.logsStored=res.stored||0;
+      adminState.logsLoaded=true;
+      paintList();
+    }).catch(function(){
+      var list=$("admin-logs-list");
+      if(list) list.innerHTML='<p class="form-error" role="alert">'
+        +esc(t("logsLoadFailed"))
+        +' <button type="button" class="toolbtn" id="admin-logs-retry">'
+        +esc(t("retryBtn"))+"</button></p>";
+      var retry=$("admin-logs-retry");
+      if(retry) retry.addEventListener("click",function(){
+        fetchPage(0,false);
+      });
+    });
+  }
+  var search=$("admin-logs-search"),searchTimer=null;
+  if(search) search.addEventListener("input",function(){
+    if(searchTimer) clearTimeout(searchTimer);
+    searchTimer=setTimeout(function(){
+      adminState.logsQuery=search.value;
+      fetchPage(0,false);
+    },250);
+  });
+  [["admin-logs-source","logsSource"],["admin-logs-level","logsLevel"],
+   ["admin-logs-period","logsPeriod"]].forEach(function(pair){
+    var sel=$(pair[0]);
+    if(sel) sel.addEventListener("change",function(){
+      adminState[pair[1]]=sel.value;
+      fetchPage(0,false);
+    });
+  });
+  var refresh=$("admin-logs-refresh");
+  if(refresh) refresh.addEventListener("click",function(){
+    fetchPage(0,false);
+  });
+  var clearBtn=$("admin-logs-clear");
+  if(clearBtn) clearBtn.addEventListener("click",function(){
+    var confirmBox=$("admin-logs-confirm"); if(!confirmBox) return;
+    confirmBox.hidden=false;
+    confirmBox.innerHTML='<p class="form-error" role="alert">'
+      +esc(t("logsClearConfirm"))+"</p>"
+      +'<div class="form-actions">'
+      +'<button type="button" class="btn primary" id="admin-logs-clear-yes">'
+      +esc(t("logsClearConfirmBtn"))+"</button>"
+      +'<button type="button" class="btn light" id="admin-logs-clear-no">'
+      +esc(t("cancel"))+"</button></div>";
+    var no=$("admin-logs-clear-no");
+    if(no) no.addEventListener("click",function(){
+      confirmBox.hidden=true; confirmBox.innerHTML="";
+    });
+    var yes=$("admin-logs-clear-yes");
+    if(yes) yes.addEventListener("click",function(){
+      yes.disabled=true;
+      services.adminClearErrorLogs().then(function(){
+        confirmBox.hidden=true; confirmBox.innerHTML="";
+        toast(t("logsCleared"));
+        fetchPage(0,false);
+      }).catch(adminError);
+    });
+  });
+  fetchPage(0,false);
+}
+
 function bindAdmin(allBooks){
   document.querySelectorAll("[data-admin-tab]").forEach(function(btn){
     btn.addEventListener("click",function(){
@@ -15543,7 +15925,12 @@ document.addEventListener("click",function(ev){
 document.querySelectorAll("#langsel button").forEach(function(b){ b.setAttribute("aria-pressed", b.dataset.lang===lang?"true":"false"); });
 document.documentElement.lang = lang==="zh" ? "zh-CN" : lang;
 function safeRender(name,fn){
-  try{ fn(); }catch(e){ if(window.console) console.error("render failed:",name,e); }
+  try{ fn(); }catch(e){
+    if(window.console) console.error("render failed:",name,e);
+    reportClientErrorLog("client","error",
+      "Render failed ("+name+"): "+String((e&&e.message)||e),
+      "RENDER_FAILED",e&&e.stack?String(e.stack).split("\n").slice(0,6).join("\n"):"");
+  }
 }
 safeRender("nav",function(){ renderNav(); renderXP(); });
 safeRender("home",renderHome);

@@ -512,6 +512,29 @@ export function App() {
       api.adminAudioCacheStatus({
           authToken: tok(),
       }),
+      reportClientError: (args: {
+        source: "client" | "playlist" | "nmt";
+        level: "warn" | "error";
+        message: string;
+        code: string;
+        page: string;
+        detail: string;
+      }) => api.reportClientError(args),
+      adminListErrorLogs: (args: {
+        source: string; level: string; query: string;
+        period: string; offset: number; limit: number;
+      }) =>
+        api.adminListErrorLogs({
+          authToken: tok(),
+          source: args.source as "all" | "server" | "client" | "auth" | "email" | "nmt" | "playlist",
+          level: args.level as "all" | "info" | "warn" | "error",
+          query: args.query,
+          period: args.period as "all" | "24h" | "7d" | "30d",
+          offset: args.offset,
+          limit: args.limit,
+        }),
+      adminClearErrorLogs: () =>
+        api.adminClearErrorLogs({ authToken: tok() }),
       adminExportBackup: (sections: Record<string, boolean>) =>
       api.adminExportBackup({
           authToken: tok(),
