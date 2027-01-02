@@ -386,7 +386,7 @@ export const errorLogs = sqliteTable(
   {
     id: text("id").primaryKey(),
     source: text("source", {
-      enum: ["server", "client", "auth", "email", "nmt", "playlist"],
+      enum: ["server", "client", "auth", "email", "nmt", "playlist", "lyrics"],
     })
       .notNull()
       .default("server"),

@@ -20,6 +20,7 @@ export const ERROR_LOG_SOURCES = [
   "email",
   "nmt",
   "playlist",
+  "lyrics",
 ] as const;
 export type ErrorLogSource = (typeof ERROR_LOG_SOURCES)[number];
 

@@ -2008,8 +2008,9 @@ const moduleSettingsSchema = z.object({
     enabled: z.boolean(),
     timeoutMs: z.number().int().min(1000).max(60000),
     confidenceThreshold: z.number().min(-6).max(0),
+    backend: z.enum(["auto", "webgpu", "wasm"]).default("auto"),
     yueZhRepo: z.string().max(120),
-  }).default({ enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, yueZhRepo: "" }),
+  }).default({ enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, backend: "auto", yueZhRepo: "" }),
 });
 type ModuleSettings = z.infer<typeof moduleSettingsSchema>;
 const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
@@ -2022,7 +2023,7 @@ const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   fallback: { enabled: true },
   teacherRegion: { enabled: true },
   translationMemory: { enabled: true },
-  nmt: { enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, yueZhRepo: "" },
+  nmt: { enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, backend: "auto", yueZhRepo: "" },
 };
 function normalizeModuleSettings(raw: unknown): ModuleSettings {
   const parsed = moduleSettingsSchema.safeParse(raw);
@@ -2077,6 +2078,9 @@ function normalizeModuleSettings(raw: unknown): ModuleSettings {
         Math.round(numOr(sec("nmt").timeoutMs, d.nmt.timeoutMs)))),
       confidenceThreshold: Math.min(0, Math.max(-6,
         numOr(sec("nmt").confidenceThreshold, d.nmt.confidenceThreshold))),
+      backend: (["auto", "webgpu", "wasm"].includes(sec("nmt").backend)
+        ? sec("nmt").backend
+        : d.nmt.backend) as ModuleSettings["nmt"]["backend"],
       yueZhRepo: typeof sec("nmt").yueZhRepo === "string"
         ? sec("nmt").yueZhRepo.slice(0, 120)
         : d.nmt.yueZhRepo,
@@ -7304,9 +7308,9 @@ const rawActions = {
 
   reportClientError: defineAction({
     description:
-      "Records a client-side failure reported by the app itself (uncaught error, unhandled rejection, playlist player failure, NMT model download failure) in the admin error log. Bounded and anti-spam: short fields only, client/playlist/nmt sources only, identical reports de-duplicated, a global per-minute cap, and every field masked server-side (never a password, code, key, token or full email). Always answers ok so error reporting can never break the app.",
+      "Records a client-side failure reported by the app itself (uncaught error, unhandled rejection, playlist player failure, NMT model download failure) in the admin error log. Bounded and anti-spam: short fields only, client/playlist/nmt/lyrics sources only, identical reports de-duplicated, a global per-minute cap, and every field masked server-side (never a password, code, key, token or full email). Always answers ok so error reporting can never break the app.",
     request: z.object({
-      source: z.enum(["client", "playlist", "nmt"]).default("client"),
+      source: z.enum(["client", "playlist", "nmt", "lyrics"]).default("client"),
       /* "info" carries crash breadcrumbs (NMT diagnostic /
          download started, line N in progress, finished): written
          BEFORE the heavy work and awaited, so a tab that dies
@@ -7336,6 +7340,7 @@ const rawActions = {
             (r) =>
               (r.source === "client" ||
                 r.source === "playlist" ||
+                r.source === "lyrics" ||
                 r.source === "nmt") &&
               r.updatedAt.getTime() >= since,
           )
@@ -7359,11 +7364,11 @@ const rawActions = {
 
   adminListErrorLogs: defineAction({
     description:
-      "Admin only (admin or super-admin session): lists recent error-log events (server, client, auth, email, NMT, playlist) newest first, with search and source/level/period filters and pagination. Events are masked at write time; retention is the 500 most recent / 30 days.",
+      "Admin only (admin or super-admin session): lists recent error-log events (server, client, auth, email, NMT, playlist, lyrics) newest first, with search and source/level/period filters and pagination. Events are masked at write time; retention is the 500 most recent / 30 days.",
     request: z.object({
       authToken: authTokenSchema,
       source: z
-        .enum(["all", "server", "client", "auth", "email", "nmt", "playlist"])
+        .enum(["all", "server", "client", "auth", "email", "nmt", "playlist", "lyrics"])
         .default("all"),
       level: z.enum(["all", "info", "warn", "error"]).default("all"),
       query: z.string().trim().max(200).default(""),
