@@ -2032,6 +2032,17 @@ function normalizeModuleSettings(raw: unknown): ModuleSettings {
     (r[key] && typeof r[key] === "object" ? r[key] : {}) as Record<string, any>;
   const boolOr = (value: unknown, fallback: boolean) =>
     typeof value === "boolean" ? value : fallback;
+  /* null / "" must not become 0: an unset NMT confidence
+     threshold falls back to the -1.2 default, an explicitly
+     saved value (e.g. -1.5) is preserved. */
+  const numOr = (value: unknown, fallback: number): number => {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "") {
+      const n = Number(value);
+      if (Number.isFinite(n)) return n;
+    }
+    return fallback;
+  };
   const d = DEFAULT_MODULE_SETTINGS;
   const threshold = Number(sec("improved").lowConfidenceThreshold);
   const maxLen = Number(sec("ccCedict").maxWordLength);
@@ -2062,12 +2073,10 @@ function normalizeModuleSettings(raw: unknown): ModuleSettings {
     translationMemory: { enabled: boolOr(sec("translationMemory").enabled, d.translationMemory.enabled) },
     nmt: {
       enabled: boolOr(sec("nmt").enabled, d.nmt.enabled),
-      timeoutMs: Number.isFinite(Number(sec("nmt").timeoutMs))
-        ? Math.min(60000, Math.max(1000, Math.round(Number(sec("nmt").timeoutMs))))
-        : d.nmt.timeoutMs,
-      confidenceThreshold: Number.isFinite(Number(sec("nmt").confidenceThreshold))
-        ? Math.min(0, Math.max(-6, Number(sec("nmt").confidenceThreshold)))
-        : d.nmt.confidenceThreshold,
+      timeoutMs: Math.min(60000, Math.max(1000,
+        Math.round(numOr(sec("nmt").timeoutMs, d.nmt.timeoutMs)))),
+      confidenceThreshold: Math.min(0, Math.max(-6,
+        numOr(sec("nmt").confidenceThreshold, d.nmt.confidenceThreshold))),
       yueZhRepo: typeof sec("nmt").yueZhRepo === "string"
         ? sec("nmt").yueZhRepo.slice(0, 120)
         : d.nmt.yueZhRepo,
