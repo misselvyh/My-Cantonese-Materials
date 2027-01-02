@@ -1,7 +1,7 @@
 /* Publishable-size guard (Lam, 2026-12-31): syncing the shared
  * link failed with "web artifact has a publishable file that is
  * too large: asset_limit_bytes=26214400
- * asset_actual_bytes=29520971" — the 29.5 MB ONNX Runtime JSEP
+ * asset_actual_bytes=29520971" — the 28.7 MB ONNX Runtime asyncify
  * .wasm. It now ships split into three <10 MB parts reassembled
  * at inference time (nmt.ts), and no .onnx model weights are
  * bundled (HY-MT1.5 downloads on click only).
@@ -17,13 +17,15 @@ const LIMIT_BYTES = 26_214_400; // 25 MiB publishable-file limit
 const ROOT = join(import.meta.dir, "..", "..");
 const DIST = join(ROOT, "client", "dist");
 const PARTS = [0, 1, 2].map((i) =>
-  join(ROOT, "client", "src", "assets", "nmt", `ort-wasm-jsep-${i}.bin`),
+  join(ROOT, "client", "src", "assets", "nmt", `ort-wasm-asyncify-${i}.bin`),
 );
 // sha256 of onnxruntime-web 1.31.1
-// dist/ort-wasm-simd-threaded.jsep.wasm (29,520,971 bytes).
+// dist/ort-wasm-simd-threaded.asyncify.wasm (28,747,738 bytes) —
+// the binary the WebGPU bundle expects (the JSEP binary shipped
+// before had no webgpuInit in its factory: Lam, 2027-01-02).
 const WASM_SHA256 =
-  "5ab8361783822d02a57d1e97cf2514bceb451a628f2b29ae0d7b6e618201ff8f";
-const WASM_BYTES = 29_520_971;
+  "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec";
+const WASM_BYTES = 28_747_738;
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

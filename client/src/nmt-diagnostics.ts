@@ -28,8 +28,37 @@ export type NmtSkipReason =
   | "timeout_load"
   | "timeout_first_token"
   | "timeout_total"
+  | "backend_unavailable"
   | "exception"
   | "low_confidence_below_threshold";
+
+/** Default NMT confidence threshold (mean log-prob/token) Lam
+ *  asked for. The saved admin setting wins when it differs —
+ *  her 2027-01-02 export carried -1.5, an explicitly saved
+ *  value, so it is shown in the diagnostic panel next to this
+ *  default instead of being silently overwritten. */
+export const NMT_DEFAULT_CONFIDENCE_THRESHOLD = -1.2;
+
+/** True when the NMT backend itself could not initialise
+ *  (runtime/session load, missing WebGPU adapter under the
+ *  mobile guardrail, wasm assets, dead worker): retrying the
+ *  remaining diagnostic lines would only repeat the same
+ *  failure, so the run stops at that line with the exact
+ *  error logged — instead of 5 silent LOW_CONFIDENCE lines
+ *  (Lam's 2027-01-02 export: "webgpuInit is not a function"
+ *  on all 5). Per-line failures (generation timeout, low
+ *  confidence, model not installed) are not backend failures. */
+export function isNmtBackendInitFailure(error: string): boolean {
+  const e = String(error || "");
+  return (
+    e.startsWith("load_failed:") ||
+    e.startsWith("webgpu_required") ||
+    e.startsWith("wasm_load_failed:") ||
+    e.startsWith("worker_error") ||
+    e.startsWith("timeout_load") ||
+    e.includes("no available backend found")
+  );
+}
 
 export interface NmtTraceLine {
   at: string; // ISO timestamp, device clock
@@ -85,6 +114,7 @@ export function classifyNmtSkipReason(error: string): NmtSkipReason {
   if (e.startsWith("timeout_total") || /^timeout_\d+ms$/.test(e))
     return "timeout_total";
   if (e === "runtime_disabled") return "runtime_disabled";
+  if (isNmtBackendInitFailure(e)) return "backend_unavailable";
   return "exception";
 }
 

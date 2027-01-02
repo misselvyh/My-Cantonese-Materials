@@ -360,3 +360,48 @@ describe("HY-MT single-model registry and gates", () => {
     expect(await withNmtTimeout(Promise.resolve("ok"), 1000)).toBe("ok");
   });
 });
+
+describe("fallback when NMT is unavailable: Lam's 5 excerpt lines (2027-01-02)", () => {
+  /* With the NMT backend down, these lines fell back to
+     word-by-word gibberish ("On the screen that pair couple
+     quite via.", "Well acquainted I be that one no meat.").
+     The improved-rules fallback must read as language from
+     constituent vocabulary — never memorised whole lines, and
+     never claiming [NMT]/[TRANSLATION_MEMORY]. */
+  const cases: [string, string[]][] = [
+    ["銀幕上那對伴侶 幾經給愛情愚弄",
+      ["on the screen", "that couple", "fooled by love"]],
+    ["橋段俗套我都竟有眼淚暗湧 幼嫩如小童",
+      ["cliché scene", "tears well up", "young and tender", "child"]],
+    ["成熟像我已是觀眾 替那一雙主角無緣而肉痛",
+      ["mature", "spectator", "protagonists", "it hurts"]],
+    ["告別再重逢 只有後悔沒有作用",
+      ["say goodbye", "meet again", "regret does no good"]],
+    ["何時 熱血的初戀已凍 活躍的花火也凍",
+      ["when", "passionate first love", "frozen", "sparks"]],
+  ];
+  const gibberish = [
+    "pair couple", "quite via", "no meat", "well acquainted",
+    "also / all", "there is no / have not", " / ",
+  ];
+  for (const [line, fragments] of cases) {
+    test(`fallback(${JSON.stringify(line)}, "en") is readable, honest path`, () => {
+      const res = tr(line);
+      const lower = res.translation.toLowerCase();
+      for (const fragment of fragments) expect(lower).toContain(fragment);
+      for (const bad of gibberish) expect(lower).not.toContain(bad);
+      expect(res.path).not.toBe("NMT");
+      expect(res.path).not.toBe("TRANSLATION_MEMORY");
+      expect(res.model).toBeNull();
+      expect(res.translation).not.toMatch(/[\u3400-\u9fff]/);
+    });
+  }
+
+  test("fallback FR carries no dictionary alternatives either", () => {
+    for (const [line] of cases) {
+      const res = tr(line, "fr");
+      expect(res.translation).not.toContain(" / ");
+      expect(res.path).not.toBe("NMT");
+    }
+  });
+});

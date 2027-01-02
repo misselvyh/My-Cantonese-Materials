@@ -88,6 +88,19 @@ function boolOr(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+/** A saved number, or the default when absent/invalid. null and
+ *  "" must not become 0 (Number(null) === 0): an unset NMT
+ *  confidence threshold falls back to the -1.2 default, while an
+ *  explicitly saved value (e.g. -1.5) is preserved as-is. */
+function numOr(value: unknown, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
+  return fallback;
+}
+
 export function normalizeModuleSettings(raw: unknown): ModuleSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
   const d = DEFAULT_MODULE_SETTINGS;
@@ -134,12 +147,10 @@ export function normalizeModuleSettings(raw: unknown): ModuleSettings {
     },
     nmt: {
       enabled: boolOr(sec("nmt").enabled, d.nmt.enabled),
-      timeoutMs: Number.isFinite(Number(sec("nmt").timeoutMs))
-        ? Math.min(60000, Math.max(1000, Math.round(Number(sec("nmt").timeoutMs))))
-        : d.nmt.timeoutMs,
-      confidenceThreshold: Number.isFinite(Number(sec("nmt").confidenceThreshold))
-        ? Math.min(0, Math.max(-6, Number(sec("nmt").confidenceThreshold)))
-        : d.nmt.confidenceThreshold,
+      timeoutMs: Math.min(60000, Math.max(1000,
+        Math.round(numOr(sec("nmt").timeoutMs, d.nmt.timeoutMs)))),
+      confidenceThreshold: Math.min(0, Math.max(-6,
+        numOr(sec("nmt").confidenceThreshold, d.nmt.confidenceThreshold))),
       yueZhRepo: typeof sec("nmt").yueZhRepo === "string"
         ? sec("nmt").yueZhRepo.slice(0, 120)
         : d.nmt.yueZhRepo,
@@ -273,8 +284,53 @@ export function applyLiteraryJyutping(chars: string, jyutping: string): string {
 export const EXPRESSIONS: [string, string, string, string][] = [
   ["銀幕上", "on the screen", "à l'écran", "銀幕上"],
   ["銀幕", "screen", "écran", "銀幕"],
+  ["那對伴侶", "that couple", "ce couple", "那對伴侶"],
   ["那對", "that pair", "ce couple", "那對"],
   ["伴侶", "couple", "couple", "伴侶"],
+  /* General lyric vocabulary (2027-01-02): when the NMT backend
+     is unavailable the improved-rules fallback must still read
+     as language, not word-by-word fragments ("pair couple",
+     "no meat" for 肉痛). Constituent words and reusable
+     phrases only — whole diagnostic lines are never memorised
+     here, so the ≥4/5 [NMT]/[TRANSLATION_MEMORY] criterion
+     stays honest. */
+  ["幾經", "time and again", "maintes fois", "幾經"],
+  ["給愛情愚弄", "fooled by love", "trompé par l'amour", "被愛情愚弄"],
+  ["被愛情愚弄", "fooled by love", "trompé par l'amour", "被愛情愚弄"],
+  ["愛情", "love", "l'amour", "愛情"],
+  ["愚弄", "fool", "tromper", "愚弄"],
+  ["給你", "give you", "te donner", "給你"],
+  ["給我", "give me", "me donner", "給我"],
+  ["橋段俗套", "cliché scene", "scène cliché", "橋段俗套"],
+  ["橋段", "scene", "scène", "橋段"],
+  ["俗套", "cliché", "cliché", "俗套"],
+  ["我都", "I too", "moi aussi", "我也"],
+  ["眼淚暗湧", "tears well up", "les larmes montent", "眼淚暗湧"],
+  ["暗湧", "well up", "monter", "暗湧"],
+  ["幼嫩", "young and tender", "jeune et tendre", "幼嫩"],
+  ["小童", "child", "enfant", "小童"],
+  ["成熟", "mature", "mature", "成熟"],
+  ["像我已是", "as I now am", "tel que je suis devenu", "像我如今已是"],
+  ["觀眾", "a spectator", "spectateur", "觀眾"],
+  ["那一雙主角", "those two protagonists", "ces deux protagonistes", "那一雙主角"],
+  ["一雙", "a pair", "une paire", "一雙"],
+  ["主角", "protagonists", "protagonistes", "主角"],
+  ["無緣而肉痛", "not meant to be together, and it hurts", "pas faits l'un pour l'autre, et ça fait mal", "無緣而心痛"],
+  ["無緣", "not meant to be together", "pas faits l'un pour l'autre", "無緣"],
+  ["肉痛", "heartache", "serrement de cœur", "心痛"],
+  ["再重逢", "then meet again", "puis se retrouver", "再重逢"],
+  ["後悔沒有作用", "regret does no good", "le regret ne sert à rien", "後悔沒有作用"],
+  ["沒有作用", "is useless", "ne sert à rien", "沒有作用"],
+  ["作用", "use", "utilité", "作用"],
+  ["何時", "when", "quand", "何時"],
+  ["熱血的初戀", "passionate first love", "premier amour passionné", "熱血的初戀"],
+  ["熱血", "passionate", "passionné", "熱血"],
+  ["已凍", "already frozen", "déjà gelé", "已凍"],
+  ["也凍", "frozen too", "gelé aussi", "也凍"],
+  ["活躍的花火", "lively sparks", "étincelles vives", "活躍的花火"],
+  ["活躍", "lively", "vif", "活躍"],
+  ["花火", "sparks", "étincelles", "花火"],
+  ["凍", "frozen", "gelé", "凍"],
   ["冷風憂憂郁郁心裏吹", "a cold wind blows sorrowfully through my heart", "un vent froid souffle tristement dans mon cœur", "冷風憂傷地吹進心裏"],
   ["冷風憂憂鬱鬱心裏吹", "a cold wind blows sorrowfully through my heart", "un vent froid souffle tristement dans mon cœur", "冷風憂傷地吹進心裏"],
   ["憂憂郁郁", "sorrowfully", "tristement", "憂傷地"],
@@ -805,6 +861,12 @@ export const FUNCTION_WORDS: Record<string, [string, string, string, string]> = 
   "和": ["conjunction", "and", "et", "和"], "與": ["conjunction", "and", "et", "與"],
   "及": ["conjunction", "and", "et", "及"], "或": ["conjunction", "or", "ou", "或"],
   "俾": ["prep-give", "to / for", "à", "給"], "畀": ["prep-give", "to / for", "à", "給"],
+  "給": ["prep-by", "by", "par", "被"], "替": ["prep-for", "for", "pour", "替"],
+  "如": ["prep-like", "like", "comme", "如"], "像": ["prep-like", "like", "comme", "像"],
+  "而": ["conjunction", "and", "et", "而"],
+  "竟": ["adverb", "yet", "pourtant", "竟"], "已": ["adverb", "already", "déjà", "已"],
+  "有": ["verb", "have", "avoir", "有"],
+  "我都": ["pronoun", "I too", "moi aussi", "我也"],
   "為": ["prep-for", "for", "pour", "為"],
   "嘅": ["possessive", "", "", "的"], "的": ["possessive", "", "", "的"],
   "個": ["classifier", "", "", "個"], "隻": ["classifier", "", "", "隻"],
@@ -1019,6 +1081,7 @@ Object.assign(FR_VERBS, {
   "牽手": ["tenir la main", "tiens la main", "tiens la main", "tient la main", "tenons la main", "tenez la main", "tiennent la main", "tenu la main"],
   "放手": ["lâcher prise", "lâche prise", "lâches prise", "lâche prise", "lâchons prise", "lâchez prise", "lâchent prise", "lâché prise"],
   "睇戲": ["regarder un film", "regarde un film", "regardes un film", "regarde un film", "regardons un film", "regardez un film", "regardent un film", "regardé un film"],
+  "愚弄": ["tromper", "trompe", "trompes", "trompe", "trompons", "trompez", "trompent", "trompé"],
 });
 
 /* English verb forms: [base, past, third person, -ing] */
@@ -1143,6 +1206,8 @@ Object.assign(EN_VERBS, {
   "牽手": ["hold hands", "held hands", "holds hands", "holding hands", "held hands"],
   "放手": ["let go", "let go", "lets go", "letting go", "let go"],
   "睇戲": ["watch a film", "watched a film", "watches a film", "watching a film", "watched a film"],
+  "愚弄": ["fool", "fooled", "fools", "fooling", "fooled"],
+  "暗湧": ["well up", "welled up", "wells up", "welling up", "welled up"],
 });
 
 /* ================= CC-CEDICT gloss selection =================
@@ -1347,6 +1412,16 @@ function withProvenance(
 
 const HAN_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
+/** Dictionary alternatives ("also / all", "there is no / have
+ *  not", "please / thank you") must never reach a displayed
+ *  translation: keep the first alternative, except pronoun
+ *  forms like he/she. */
+function firstAlternative(gloss: string): string {
+  return String(gloss || "")
+    .replace(/^(?!he\/she|him\/her|his\/her)([^/]+)\s*\/.*$/i, "$1")
+    .trim();
+}
+
 function tokenGloss(
   chars: string,
   target: TargetLang,
@@ -1357,7 +1432,8 @@ function tokenGloss(
   if (settings.expressions.enabled) {
     const expr = EXPRESSION_MAP[chars] || EXPRESSION_MAP[folded];
     if (expr) {
-      const gloss = target === "en" ? expr[0] : target === "fr" ? expr[1] : expr[2];
+      const gloss = firstAlternative(
+        target === "en" ? expr[0] : target === "fr" ? expr[1] : expr[2]);
       const fnType = (FUNCTION_WORDS[chars] || FUNCTION_WORDS[folded])?.[0];
       return {
         token: { chars, gloss, jyut: "", known: true, source: "expression", type: fnType || "expression", confidence: 0.97 },
@@ -1367,7 +1443,8 @@ function tokenGloss(
   }
   const fn = FUNCTION_WORDS[chars] || FUNCTION_WORDS[folded];
   if (fn) {
-    const gloss = target === "en" ? fn[1] : target === "fr" ? fn[2] : fn[3];
+    const gloss = firstAlternative(
+      target === "en" ? fn[1] : target === "fr" ? fn[2] : fn[3]);
     return {
       token: { chars, gloss, jyut: "", known: true, source: "function", type: fn[0], confidence: 0.95 },
       score: chars.length * 28 + 12,
@@ -1378,7 +1455,7 @@ function tokenGloss(
     if (hit && hit.gloss && !isBadGloss(hit.gloss)) {
       const conf = hit.glossIsEnglishFallback ? 0.62 : chars.length > 1 ? 0.92 : 0.85;
       return {
-        token: { chars, gloss: hit.gloss, jyut: hit.jyut || "", known: true, source: "course", type: "", confidence: conf },
+        token: { chars, gloss: firstAlternative(hit.gloss), jyut: hit.jyut || "", known: true, source: "course", type: "", confidence: conf },
         score: chars.length * (chars.length > 1 ? 26 : 20) + Math.min(10, hit.weight || 0),
       };
     }
@@ -1388,7 +1465,7 @@ function tokenGloss(
     if (hit && hit.gloss && !isBadGloss(hit.gloss)) {
       const conf = chars.length > 1 ? 0.74 : 0.48;
       return {
-        token: { chars, gloss: hit.gloss, jyut: hit.jyut || "", known: true, source: "cedict", type: "", confidence: hit.glossIsEnglishFallback ? Math.min(conf, 0.58) : conf },
+        token: { chars, gloss: firstAlternative(hit.gloss), jyut: hit.jyut || "", known: true, source: "cedict", type: "", confidence: hit.glossIsEnglishFallback ? Math.min(conf, 0.58) : conf },
         score: chars.length * (chars.length > 1 ? 18 : 8),
       };
     }
@@ -1474,7 +1551,7 @@ interface WorkToken extends OfflineToken {
 }
 
 const PRONOUN_INDEX: Record<string, number> = {
-  "我": 0, "你": 1, "佢": 2, "他": 2, "她": 2,
+  "我": 0, "我都": 0, "你": 1, "佢": 2, "他": 2, "她": 2,
   "我哋": 3, "我們": 3, "你哋": 4, "你們": 4,
   "佢哋": 5, "他們": 5, "她們": 5,
 };

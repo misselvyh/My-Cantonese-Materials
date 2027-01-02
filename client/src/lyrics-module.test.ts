@@ -644,3 +644,58 @@ describe("labelled show/hide toggles + hidden layers (Lam, 2027-01-01)", () => {
       ".lyrics-line:empty,.lyrics-lines:empty{display:none}");
   });
 });
+
+describe("save merge: weak fallback never overwrites a better stored line", () => {
+  test("text changed elsewhere + LOW_CONFIDENCE generated (backend down) keeps stored", () => {
+    const stored = {
+      lines: [
+        {
+          chars: "銀幕上那對伴侶 幾經給愛情愚弄",
+          jyut: "ngan4 mok6 soeng6",
+          translation:
+            "On the silver screen, that couple, so often fooled by love.",
+          note: "",
+          confidence: 0.83,
+          lowConfidence: false,
+          path: "NMT",
+          model: "onnx-community/HY-MT1.5-1.8B-ONNX (q4)",
+        },
+      ],
+      vocab: [],
+    };
+    const generated = {
+      en: {
+        lines: [
+          {
+            chars: "銀幕上那對伴侶 幾經給愛情愚弄",
+            jyut: "ngan4 mok6 soeng6",
+            translation: "On the screen that pair couple quite via.",
+            note: "",
+            confidence: 0.61,
+            lowConfidence: true,
+            path: "LOW_CONFIDENCE",
+          },
+          {
+            chars: "新的一行",
+            jyut: "san1 dik1 jat1 hong4",
+            translation: "A new line.",
+            note: "",
+            confidence: 0.9,
+            lowConfidence: false,
+            path: "IMPROVED_RULES",
+          },
+        ],
+        vocab: [],
+      },
+    };
+    const merged = mergeAnnotationsForSave({
+      text: "銀幕上那對伴侶 幾經給愛情愚弄\n新的一行",
+      originalText: "銀幕上那對伴侶 幾經給愛情愚弄",
+      current: { en: stored },
+      generated,
+    });
+    expect(merged.en?.lines[0]?.translation).toContain("silver screen");
+    expect(merged.en?.lines[0]?.path).toBe("NMT");
+    expect(merged.en?.lines[1]?.translation).toBe("A new line.");
+  });
+});

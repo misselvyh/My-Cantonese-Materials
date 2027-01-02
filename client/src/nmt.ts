@@ -32,24 +32,35 @@
 // tokenizer modules cannot ship as separate .js assets).
 // They are only turned into Blob URLs when inference first
 // runs — i.e. after the admin downloaded the model — so
-// phones and the shared link never execute them. The 29.5 MB
-// JSEP .wasm exceeds the 25 MiB (26,214,400 B) publishable-file
+// phones and the shared link never execute them. The 28.7 MB
+// asyncify .wasm exceeds the 25 MiB (26,214,400 B) publishable-file
 // limit, so it ships split into three <10 MB parts (byte-identical
-// when concatenated, sha256 5ab83617…201ff8f) and is reassembled
+// when concatenated, sha256 ca319e95…2944ec) and is reassembled
 // into a Blob URL on this device only when inference first runs.
 // No .onnx model weights are bundled: HY-MT1.5 downloads on click.
+//
+// Backend assets (root cause of Lam's 2027-01-02 diagnostic,
+// 5/5 lines LOW_CONFIDENCE, "webgpuInit is not a function"):
+// onnxruntime-web 1.31.1's WebGPU build
+// (ort.webgpu.bundle.min.mjs) embeds the ASYNCIFY wasm factory
+// and expects ort-wasm-simd-threaded.asyncify.wasm. The app
+// shipped the JSEP .wasm/.mjs instead and forced them through
+// wasmPaths, so the factory that ran had no webgpuInit and the
+// WebGPU backend never initialised — model, tokenizer and GPU
+// adapter were all fine. Only the .wasm path is overridden now;
+// the bundle's embedded asyncify factory (which defines
+// webgpuInit) must not be replaced by an external .mjs.
 import workerSource from "./nmt-worker.js" with { type: "text" };
 import ortSource from "../../node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs" with { type: "text" };
 import tokenizerSource from "../../node_modules/@huggingface/tokenizers/dist/tokenizers.min.mjs" with { type: "text" };
-import wasmMjsSource from "../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs" with { type: "text" };
-import wasmPart0 from "./assets/nmt/ort-wasm-jsep-0.bin" with { type: "file" };
-import wasmPart1 from "./assets/nmt/ort-wasm-jsep-1.bin" with { type: "file" };
-import wasmPart2 from "./assets/nmt/ort-wasm-jsep-2.bin" with { type: "file" };
+import wasmPart0 from "./assets/nmt/ort-wasm-asyncify-0.bin" with { type: "file" };
+import wasmPart1 from "./assets/nmt/ort-wasm-asyncify-1.bin" with { type: "file" };
+import wasmPart2 from "./assets/nmt/ort-wasm-asyncify-2.bin" with { type: "file" };
 
 const wasmPartUrls = [wasmPart0, wasmPart1, wasmPart2] as unknown as string[];
 let wasmBlobUrlPromise: Promise<string> | null = null;
 
-/** Reassemble the split JSEP .wasm (see header) into one Blob URL
+/** Reassemble the split asyncify .wasm (see header) into one Blob URL
  *  for the worker. Parts are same-origin static assets; this runs
  *  only after the admin downloaded the model on this device. */
 function assembledWasmUrl(): Promise<string> {
@@ -687,6 +698,15 @@ const workerPending = new Map<number, PendingLine>();
  *  means the worker is stuck and gets terminated. */
 const awaitingCancelAck = new Set<number>();
 
+/** Forget a remembered load failure. Automatic lines keep
+ *  reporting the cached backend error instead of retrying a
+ *  1.4 GB load per line, but an explicit admin action (running
+ *  the diagnostic again, after a fix or freeing memory) must be
+ *  allowed one fresh attempt in a fresh worker. */
+export function resetNmtLoadFailure(): void {
+  loadFailure = null;
+}
+
 export function stopNmtWorker(): void {
   if (worker) {
     worker.terminate();
@@ -949,7 +969,9 @@ async function translateWithNmtOnce(
         ortUrl: blobModuleUrl(ortSource),
         tokenizerUrl: blobModuleUrl(tokenizerSource),
         wasmUrl,
-        mjsUrl: blobModuleUrl(wasmMjsSource),
+        // No mjs override on purpose: the WebGPU bundle embeds its
+        // asyncify factory; overriding it with an external .mjs
+        // is what broke webgpuInit (see header).
       });
     } catch (error) {
       settle(

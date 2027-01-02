@@ -27,8 +27,8 @@ import {
 } from "./lyrics-module";
 import { CHANGELOG, groupChangelogByDate } from "./changelog";
 import ToJyutping from "to-jyutping";
-import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, stopNmtWorker, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
-import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun, updateNmtDiagnosticRunProgress, pauseNmtDiagnosticRun, detectInterruptedNmtDiagnosticRun, markNmtDiagnosticInterrupted, assessNmtDiagnosticRisk, beginNmtHeavyOp, loadNmtHeavyOp, clearNmtHeavyOp, detectInterruptedNmtHeavyOp } from "./nmt-diagnostics";
+import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, stopNmtWorker, resetNmtLoadFailure, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
+import { NMT_EXCERPT_LINES, NMT_DEFAULT_CONFIDENCE_THRESHOLD, classifyNmtSkipReason, isNmtBackendInitFailure, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun, updateNmtDiagnosticRunProgress, pauseNmtDiagnosticRun, detectInterruptedNmtDiagnosticRun, markNmtDiagnosticInterrupted, assessNmtDiagnosticRisk, beginNmtHeavyOp, loadNmtHeavyOp, clearNmtHeavyOp, detectInterruptedNmtHeavyOp } from "./nmt-diagnostics";
 import { NMT_VALIDATION_CASES, buildNmtValidationReport, evaluateValidationCase, probeWebGpu } from "./nmt-validation";
 
 export interface LearnerSnapshot {
@@ -2012,6 +2012,11 @@ Object.assign(I18N.en, {
   nmtDiagPaused: "Light diagnostic paused: {n}/5 lines done. Run the next line to continue this same run.",
   nmtDiagBreadcrumbFailed: "The server did not confirm the crash-trace event, so the model was not loaded (a crash would leave no trace). Check the connection and retry.",
   nmtDiagAutoLight: "Model installed. On this phone, run the light diagnostic line by line below instead of all 5 at once.",
+  nmtDiagBackend: "ONNX backend",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagThreshold: "Confidence threshold (saved / default)",
+  nmtDiagThresholdDiffers: "saved value differs from the default — change it in the NMT package options above if needed",
+  nmtDiagBackendFailed: "NMT backend unavailable — diagnostic stopped at line {n}/5 instead of retrying every line. The exact error was written to Admin → Error logs: {x}",
   adminSub: "",
 });
 Object.assign(I18N.fr, {
@@ -2066,6 +2071,11 @@ Object.assign(I18N.fr, {
   nmtDiagPaused: "Diagnostic allégé en pause : {n}/5 lignes faites. Lance la ligne suivante pour continuer ce même run.",
   nmtDiagBreadcrumbFailed: "Le serveur n'a pas confirmé l'événement de trace, donc le modèle n'a pas été chargé (un crash ne laisserait aucune trace). Vérifie la connexion et réessaie.",
   nmtDiagAutoLight: "Modèle installé. Sur ce téléphone, lance le diagnostic allégé ligne par ligne ci-dessous plutôt que les 5 d'un coup.",
+  nmtDiagBackend: "Backend ONNX",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagThreshold: "Seuil de confiance (sauvegardé / défaut)",
+  nmtDiagThresholdDiffers: "la valeur sauvegardée diffère du défaut — modifie-la dans les options du package NMT ci-dessus si besoin",
+  nmtDiagBackendFailed: "Backend NMT indisponible — diagnostic arrêté à la ligne {n}/5 au lieu de réessayer chaque ligne. L'erreur exacte a été écrite dans Admin → Logs d'erreurs : {x}",
   adminSub: "",
 });
 Object.assign(I18N.zh, {
@@ -2120,6 +2130,11 @@ Object.assign(I18N.zh, {
   nmtDiagPaused: "輕量診斷暫停：已完成 {n}/5 行。運行下一行即可繼續同一個 run。",
   nmtDiagBreadcrumbFailed: "伺服器未確認崩潰追蹤事件，所以模型未載入（崩潰會冇任何記錄）。請檢查網絡再試。",
   nmtDiagAutoLight: "模型已安裝。喺呢部手機，請用下面嘅輕量診斷逐行運行，唔好一次過跑晒 5 行。",
+  nmtDiagBackend: "ONNX 後端",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagThreshold: "信心門檻（已儲存／預設）",
+  nmtDiagThresholdDiffers: "已儲存嘅值同預設唔同——需要嘅話喺上面 NMT 套件選項度改",
+  nmtDiagBackendFailed: "NMT 後端無法使用——診斷喺第 {n}/5 行停止，唔會逐行重試。確切錯誤已寫入管理員 → 錯誤日誌：{x}",
   adminSub: "",
 });
 
@@ -7508,6 +7523,7 @@ function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta){
     });
   }catch(e){ /* trace never blocks translation */ }
 }
+var nmtBackendFailureLogged="";
 async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
   var sync=translateLyricsLine(line,target);
   if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE"){
@@ -7528,10 +7544,30 @@ async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
   if(!attempt||!attempt.result){
     var err=(attempt&&attempt.error)||"not_installed";
     var fullErr=err+((attempt&&attempt.stack)?"\n"+attempt.stack:"");
+    var backendFailure=isNmtBackendInitFailure(err);
+    if(backendFailure&&nmtBackendFailureLogged!==err){
+      /* Backend init failure (Lam, 2027-01-02: webgpuInit):
+         written once per page session to Admin → Error logs
+         (source NMT) with the exact error, awaited so the
+         diagnostic run cannot finish before it lands. The
+         line itself falls back to the improved-rules result;
+         learners never see the technical error. */
+      nmtBackendFailureLogged=err;
+      try{
+        await Promise.race([
+          services.reportClientError({source:"nmt",level:"error",
+            message:("NMT backend unavailable: "+err).slice(0,500),
+            code:"NMT_BACKEND_INIT_FAILED",page:view||"admin",
+            detail:fullErr.slice(0,1500)}),
+          new Promise(function(resolve){ setTimeout(resolve,5000); })
+        ]);
+      }catch(e){ /* logging never blocks translation */ }
+    }
     var res=Object.assign({},sync,{provenance:Object.assign({},
       sync.provenance||{path:sync.path,model:null,
         confidence:sync.confidence,elapsed_ms:0,downloaded_bytes:0},
-      {nmt_error:err,nmt_skip_reason:classifyNmtSkipReason(err)})});
+      {nmt_error:err,nmt_skip_reason:classifyNmtSkipReason(err),
+       backend_unavailable:backendFailure})});
     recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt,runMeta);
     return res;
   }
@@ -14411,6 +14447,12 @@ function nmtDiagStateHTML(state){
     +row(t("nmtDiagWebgpu"),
       esc(state.webgpu.adapter?"WebGPU":state.webgpu.device)
       +(state.webgpu.error?" — "+esc(state.webgpu.error):""))
+    +row(t("nmtDiagBackend"),esc(t("nmtDiagBackendValue")))
+    +row(t("nmtDiagThreshold"),
+      esc(String(state.confidenceThreshold)+" / "
+        +String(NMT_DEFAULT_CONFIDENCE_THRESHOLD))
+      +(state.confidenceThreshold!==NMT_DEFAULT_CONFIDENCE_THRESHOLD
+        ?" — "+esc(t("nmtDiagThresholdDiffers")):""))
     +"</div>";
 }
 function nmtDiagLinesTableHTML(lines){
@@ -14705,6 +14747,11 @@ async function runNmtExcerptDiagnostic(trigger,opts){
       throw new Error(t("nmtDiagBreadcrumbFailed"));
     }
     cedictWasLoaded=await releaseDictsForNmt();
+    /* Explicit admin run = one fresh backend attempt, even if
+       an earlier line in this page session already failed to
+       load (the worker was terminated at the end of that run). */
+    resetNmtLoadFailure();
+    nmtBackendFailureLogged="";
     for(var i=startIndex;i<endIndex;i++){
       var line=NMT_EXCERPT_LINES[i];
       runMeta=updateNmtDiagnosticRunProgress(runMeta,
@@ -14720,7 +14767,7 @@ async function runNmtExcerptDiagnostic(trigger,opts){
       if(statusEl) statusEl.textContent=
         t("nmtDiagRunning")+" "+(i+1)+"/"
         +NMT_EXCERPT_LINES.length+" "+line.source;
-      await translateLyricsLineAsync(line.source,line.target,runMeta,{
+      var lineRes=await translateLyricsLineAsync(line.source,line.target,runMeta,{
         maxNewTokens:96,
         requireWebGpu:risk.constrained});
       completed++;
@@ -14730,6 +14777,16 @@ async function runNmtExcerptDiagnostic(trigger,opts){
       if(traceBox&&adminState.nmtDiagState)
         traceBox.innerHTML=nmtDiagTraceHTML(adminState.nmtDiagState);
       paintNmtDiagLightButtons();
+      var backendErr=lineRes&&lineRes.provenance
+        ?String(lineRes.provenance.nmt_error||""):"";
+      if(backendErr&&isNmtBackendInitFailure(backendErr)){
+        /* Backend cannot initialise: stop the run here with a
+           clear admin message (exact error already logged by
+           the pipeline) instead of recording the same failure
+           on every remaining line. */
+        throw new Error(t("nmtDiagBackendFailed",
+          {n:String(i+1),x:backendErr}));
+      }
     }
     adminState.nmtDiagStatus="";
     if(statusEl) statusEl.textContent="";
@@ -14866,6 +14923,13 @@ async function runNmtValidation(){
           translation:fb.translation,path:fb.path,model:null,
           confidence:fb.confidence,elapsedMs:0,downloadedBytes:0,
           nmtError:(attempt&&attempt.error)||downloadError||"not_installed"}));
+        if(attempt&&isNmtBackendInitFailure(attempt.error||"")){
+          /* Backend cannot initialise: stop instead of
+             repeating the same failure on every case. */
+          paintNmtValidation(t("nmtDiagBackendFailed",
+            {n:String(i+1),x:String(attempt.error)}),null);
+          break;
+        }
       }
     }
     var report=buildNmtValidationReport({

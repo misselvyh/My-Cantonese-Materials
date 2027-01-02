@@ -7,9 +7,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   NMT_EXCERPT_LINES,
+  NMT_DEFAULT_CONFIDENCE_THRESHOLD,
   beginNmtDiagnosticRun,
   buildNmtDiagnosticReport,
   classifyNmtSkipReason,
+  isNmtBackendInitFailure,
   clearNmtTrace,
   finishNmtDiagnosticRun,
   loadNmtDiagnosticRun,
@@ -112,9 +114,46 @@ describe("exact skip reasons", () => {
       "timeout_total",
     );
     expect(classifyNmtSkipReason("load_failed: ONNX session failed (…)")).toBe(
-      "exception",
+      "backend_unavailable",
     );
-    expect(classifyNmtSkipReason("worker_error: boom")).toBe("exception");
+    expect(classifyNmtSkipReason("worker_error: boom")).toBe(
+      "backend_unavailable",
+    );
+  });
+
+  test("backend init failure: Lam's exact 2027-01-02 error stops the run", () => {
+    const exact =
+      "load_failed: ONNX session failed (webgpu: no available backend found. " +
+      "ERR: [webgpu] TypeError: $(...).webgpuInit is not a function)";
+    expect(isNmtBackendInitFailure(exact)).toBe(true);
+    expect(classifyNmtSkipReason(exact)).toBe("backend_unavailable");
+    expect(isNmtBackendInitFailure("webgpu_required: no adapter")).toBe(true);
+    expect(isNmtBackendInitFailure("wasm_load_failed: HTTP 404")).toBe(true);
+    expect(isNmtBackendInitFailure("timeout_load_180000ms")).toBe(true);
+    // Per-line outcomes never abort the run as a backend failure.
+    expect(isNmtBackendInitFailure("timeout_first_token_2000ms")).toBe(false);
+    expect(isNmtBackendInitFailure("timeout_total_60000ms")).toBe(false);
+    expect(isNmtBackendInitFailure("not_installed")).toBe(false);
+    expect(isNmtBackendInitFailure("")).toBe(false);
+  });
+
+  test("confidence threshold default -1.2; explicit saved value preserved", () => {
+    expect(NMT_DEFAULT_CONFIDENCE_THRESHOLD).toBe(-1.2);
+    expect(normalizeModuleSettings({}).nmt.confidenceThreshold).toBe(-1.2);
+    expect(
+      normalizeModuleSettings({ nmt: { confidenceThreshold: null } })
+        .nmt.confidenceThreshold,
+    ).toBe(-1.2);
+    expect(
+      normalizeModuleSettings({ nmt: { confidenceThreshold: "" } })
+        .nmt.confidenceThreshold,
+    ).toBe(-1.2);
+    // Lam's saved -1.5 (2027-01-02 export) is an explicit admin
+    // value: shown in the panel, never silently overwritten.
+    expect(
+      normalizeModuleSettings({ nmt: { confidenceThreshold: -1.5 } })
+        .nmt.confidenceThreshold,
+    ).toBe(-1.5);
   });
 });
 
@@ -446,5 +485,28 @@ describe("crash breadcrumb + memory wiring (source)", () => {
   test("main thread never materialises the 1.4 GB file to measure it", () => {
     expect(nmt).not.toContain("clone().blob()");
     expect(nmt).toContain("requireWebGpu");
+  });
+
+  test("backend failure: logged once, run stops, clear admin message", () => {
+    // Exact error written to Admin → Error logs (source NMT).
+    expect(legacy).toContain("NMT_BACKEND_INIT_FAILED");
+    expect(legacy).toContain('source:"nmt",level:"error"');
+    expect(legacy).toContain("NMT backend unavailable: ");
+    // Diagnostic stops at the failing line instead of retrying all 5.
+    const run = legacy.slice(legacy.indexOf("runNmtExcerptDiagnostic"));
+    expect(run).toContain("isNmtBackendInitFailure(backendErr)");
+    expect(run).toContain("nmtDiagBackendFailed");
+    expect(run).toContain("resetNmtLoadFailure()");
+    // Threshold shown saved/default in the panel.
+    expect(legacy).toContain("nmtDiagThresholdDiffers");
+    expect(legacy).toContain("NMT_DEFAULT_CONFIDENCE_THRESHOLD");
+  });
+
+  test("worker: only the asyncify wasm path is overridden, never the mjs", () => {
+    expect(worker).toContain("ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl }");
+    expect(worker).not.toContain("mjs: msg.mjsUrl");
+    expect(nmt).not.toContain("mjsUrl");
+    expect(nmt).toContain("ort-wasm-asyncify-0.bin");
+    expect(nmt).not.toContain("ort-wasm-jsep");
   });
 });

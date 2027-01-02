@@ -9,7 +9,7 @@
  * text-generation pipeline is implemented directly on the two
  * approved runtime packages, loaded lazily inside the worker
  * from same-origin asset URLs passed by the main thread:
- *   - onnxruntime-web 1.31.1 (WebGPU JSEP build, WASM fallback)
+ *   - onnxruntime-web 1.31.1 (WebGPU asyncify build, WASM fallback)
  *   - @huggingface/tokenizers 0.3.0 (tokenizer.json)
  * Model files come only from the Cache API entry the admin
  * explicitly downloaded (click in Admin → Packages); this
@@ -53,7 +53,14 @@ async function loadRuntime(msg) {
     import(msg.ortUrl),
     import(msg.tokenizerUrl),
   ]);
-  ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl, mjs: msg.mjsUrl };
+  /* Only the .wasm is overridden (the reassembled asyncify
+     binary). No mjs override: ort.webgpu.bundle.min.mjs embeds
+     its asyncify factory, the one that defines webgpuInit.
+     Forcing the JSEP .mjs here was the 2027-01-02 root cause —
+     that factory has no webgpuInit, so session creation failed
+     with "no available backend found" on every line even with
+     the model installed and a WebGPU adapter present. */
+  ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl };
   ort.env.wasm.numThreads = 1;
   /* Sequential loads, smallest first, the 1.4 GB external data
      LAST and only for the session creation: the old Promise.all

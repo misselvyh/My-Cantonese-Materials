@@ -241,13 +241,20 @@ function markEdited(
           genLines[i] && genLines[i].chars === line.chars
             ? genLines[i]
             : undefined;
+        /* A stored neural-model / translation-memory line kept
+           over a weak generated fallback differs from the
+           generated line without being a manual edit: its real
+           path (and model) must survive the save. */
+        const protectedLine =
+          !!line.model || line.path === "TRANSLATION_MEMORY";
         const edited =
           !!line.edited ||
-          !gen ||
-          line.jyut !== (gen.jyut || "") ||
-          line.translation !== (gen.translation || "") ||
-          line.note !== (gen.note || "") ||
-          (line.noteRegion || "") !== (gen.noteRegion || "");
+          (!protectedLine &&
+            (!gen ||
+              line.jyut !== (gen.jyut || "") ||
+              line.translation !== (gen.translation || "") ||
+              line.note !== (gen.note || "") ||
+              (line.noteRegion || "") !== (gen.noteRegion || "")));
         return {
           ...line,
           edited,
@@ -315,15 +322,38 @@ export function mergeAnnotationsForSave(args: {
       continue;
     }
     const manualByChars = new Map<string, LyricsLine>();
+    const storedByChars = new Map<string, LyricsLine>();
     for (const line of current?.lines ?? []) {
       if (line.edited && !manualByChars.has(line.chars))
         manualByChars.set(line.chars, line);
+      if (!storedByChars.has(line.chars))
+        storedByChars.set(line.chars, line);
     }
     const gen = args.generated[lang] ?? { lines: [], vocab: [] };
     out[lang] = {
       lines: gen.lines.map((line) => {
         const manual = manualByChars.get(line.chars);
-        return manual ? { ...manual, chars: line.chars } : line;
+        if (manual) return { ...manual, chars: line.chars };
+        /* A low-confidence fallback line (e.g. NMT backend
+           unavailable, word-by-word rules) must never overwrite
+           a better stored translation for the same characters:
+           when a better source exists, it stays the displayed
+           translation and the weak result lives only in the
+           admin trace (Lam, 2027-01-02). */
+        const stored = storedByChars.get(line.chars);
+        if (
+          stored &&
+          stored.translation &&
+          line.path === "LOW_CONFIDENCE" &&
+          !line.model &&
+          (stored.path === "MANUAL" ||
+            stored.path === "NMT" ||
+            stored.path === "TRANSLATION_MEMORY" ||
+            !stored.lowConfidence)
+        ) {
+          return { ...stored, chars: line.chars };
+        }
+        return line;
       }),
       vocab:
         current && current.vocab.length
