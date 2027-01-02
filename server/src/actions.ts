@@ -3,6 +3,14 @@ import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import * as schema from "./schema";
 import { CONTENT_STRINGS } from "./content-strings";
 import { SENTENCE_LESSONS } from "./sentence-lines";
+import {
+  ERROR_LOG_CLIENT_MAX_PER_MINUTE,
+  ERROR_LOG_DEDUPE_WINDOW_MS,
+  errorLogIdsToPurge,
+  matchesErrorLogFilter,
+  sanitizeErrorLog,
+  type ErrorLogInput,
+} from "./error-log";
 
 // User accounts (restored 2027-01-01 at Lam's request, cancelling
 // the share-cleanup): registration / sign-in on the Profile tab
@@ -512,6 +520,89 @@ async function publicAdmin(ctx: Ctx, admin: AdminRow): Promise<PublicUser> {
   };
 }
 
+/* ================= Error log (Admin → Error logs) =================
+   Lam, 2027-01-02: "Dans panel admin ajouter fonctionnalité pour
+   visualiser les logs d'erreurs". Capture is real and shared by
+   Muse and Cloudflare (same actions code): action failures via
+   the wrapper at the bottom of this file, authentication
+   failures and one-time-code email failures at their source,
+   client errors (window.onerror / unhandledrejection, playlist
+   player, NMT download) via the bounded reportClientError
+   action, and Worker-level failures in cloudflare/worker.
+   Every field is masked at write time (error-log.ts): never a
+   password, one-time code, API key, session token, full user
+   email or personal data — callers pass only action / page /
+   error code / provider / account kind. Identical failures in
+   the dedupe window bump occurrences; retention is the 500 most
+   recent events / 30 days, purged on write. Recording never
+   throws: logging must not break the request it describes. */
+async function purgeErrorLogs(ctx: Ctx): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select({ id: schema.errorLogs.id, updatedAt: schema.errorLogs.updatedAt })
+    .from(schema.errorLogs)
+    .orderBy(desc(schema.errorLogs.updatedAt));
+  const purge = errorLogIdsToPurge(
+    rows.map((r) => ({ id: r.id, updatedAtMs: r.updatedAt.getTime() })),
+    Date.now(),
+  );
+  if (purge.length)
+    await db
+      .delete(schema.errorLogs)
+      .where(inArray(schema.errorLogs.id, purge));
+}
+
+async function recordErrorLog(
+  ctx: Ctx,
+  input: ErrorLogInput,
+): Promise<boolean> {
+  try {
+    const entry = sanitizeErrorLog(input);
+    const db = ctx.db<typeof schema>();
+    const now = new Date();
+    const [recent] = await db
+      .select()
+      .from(schema.errorLogs)
+      .where(eq(schema.errorLogs.fingerprint, entry.fingerprint))
+      .orderBy(desc(schema.errorLogs.updatedAt))
+      .limit(1);
+    if (
+      recent &&
+      now.getTime() - recent.updatedAt.getTime() <
+        ERROR_LOG_DEDUPE_WINDOW_MS
+    ) {
+      await db
+        .update(schema.errorLogs)
+        .set({
+          occurrences: recent.occurrences + 1,
+          updatedAt: now,
+          context: entry.context || recent.context,
+          page: entry.page || recent.page,
+        })
+        .where(eq(schema.errorLogs.id, recent.id));
+    } else {
+      await db.insert(schema.errorLogs).values({
+        id: randomHex(16),
+        source: entry.source,
+        level: entry.level,
+        message: entry.message,
+        code: entry.code,
+        action: entry.action,
+        page: entry.page,
+        context: entry.context,
+        fingerprint: entry.fingerprint,
+        occurrences: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await purgeErrorLogs(ctx);
+    return true;
+  } catch {
+    return false; // logging never breaks the original request
+  }
+}
+
 /* ================= Automatic one-time-code email =================
    Lam, 2027-01-01: "Automatisation envoi one-time code ? (via un
    email non existant ou mail type do-not-reply ?)". Honest answer,
@@ -668,11 +759,26 @@ async function sendProviderEmail(
   mail: { to: string; subject: string; text: string },
 ): Promise<{ sent: boolean; provider: EmailProvider; error: string }> {
   const settings = await loadEmailSettings(ctx);
-  if (!emailConfigured(settings))
-    return { sent: false, provider: settings.provider, error: "not_configured" };
+  /* Error log (Admin → Error logs): every failed send is recorded
+     with provider + refusal only — never the recipient, the
+     message body (it carries the one-time code) or the API key. */
+  const fail = async (error: string) => {
+    await recordErrorLog(ctx, {
+      source: "email",
+      level: error === "not_configured" ? "warn" : "error",
+      message: `Email send failed (${settings.provider}): ${error}`,
+      code: error.startsWith("HTTP ")
+        ? `EMAIL_HTTP_${error.slice(5, 8)}`
+        : `EMAIL_${error.toUpperCase()}`,
+      action: "sendProviderEmail",
+      context: { provider: settings.provider },
+    });
+    return { sent: false, provider: settings.provider, error };
+  };
+  if (!emailConfigured(settings)) return fail("not_configured");
   const to = normalizeEmail(mail.to);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
-    return { sent: false, provider: settings.provider, error: "invalid_recipient" };
+    return fail("invalid_recipient");
   try {
     const res =
       settings.provider === "brevo"
@@ -716,20 +822,13 @@ async function sendProviderEmail(
     } catch {
       detail = "";
     }
-    return {
-      sent: false,
-      provider: settings.provider,
-      error: `HTTP ${res.status}${detail ? `: ${detail}` : ""}`,
-    };
+    return fail(`HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
   } catch (error) {
-    return {
-      sent: false,
-      provider: settings.provider,
-      error:
-        error instanceof Error
-          ? `network: ${error.message}`.slice(0, 200)
-          : "network error",
-    };
+    return fail(
+      error instanceof Error
+        ? `network: ${error.message}`.slice(0, 200)
+        : "network error",
+    );
   }
 }
 
@@ -2873,7 +2972,7 @@ const backupCountsSchema = z.object({
   users: z.number(),
 });
 
-export const Actions = {
+const rawActions = {
   getState: defineAction({
     description:
       "Returns the saved state (language, XP, lesson progress, preferences incl. avatar, game results) for the signed-in account when a session token is given (learner profile or admin account), otherwise for the verified Muse viewer identity, otherwise saved=false and the client uses the progress kept on the visitor's device. Also returns the signed-in user (or null), whether the admin interface is available, whether the admin account still needs its first setup / default-password change, and generated-voice status.",
@@ -5563,6 +5662,21 @@ export const Actions = {
       const usernameKey = usernameKeyOf(identifier);
       const db = ctx.db<typeof schema>();
       const generic = new Error("AUTH_INVALID_CREDENTIALS");
+      /* Error log (Admin → Error logs): authentication failures are
+         recorded with the failure kind and account kind only —
+         never the typed identifier, password or setup code. */
+      const logAuthFailure = (failureCode: string, account: string) =>
+        recordErrorLog(ctx, {
+          source: "auth",
+          level: "warn",
+          message: `Sign-in failed: ${failureCode}`,
+          code: failureCode,
+          action: "signIn",
+          context: {
+            account,
+            identifierType: identifier.includes("@") ? "email" : "username",
+          },
+        });
       /* Username or email (Lam, 2027-01-02): usernames cannot
          contain "@" (registration rule), so an identifier with
          one is an email. The admin account is recognised by its
@@ -5590,6 +5704,7 @@ export const Actions = {
         let admin = await ensureAdminAccount(ctx, true);
         if (!admin) {
           await verifyPassword(args.password, DUMMY_PASSWORD_HASH);
+          await logAuthFailure("AUTH_INVALID_CREDENTIALS", "admin");
           throw generic;
         }
         const typedDefault =
@@ -5624,7 +5739,12 @@ export const Actions = {
             .where(eq(schema.adminAccount.id, 1));
           admin = (await loadAdminAccount(ctx)) ?? admin;
         }
-        assertNotLocked(admin.lockedUntil);
+        try {
+          assertNotLocked(admin.lockedUntil);
+        } catch (locked) {
+          await logAuthFailure("AUTH_LOCKED", "admin");
+          throw locked;
+        }
         const passwordOk =
           admin.isDefault === 1 && typedDefault
             ? true
@@ -5637,11 +5757,13 @@ export const Actions = {
               updatedAt: new Date(),
             })
             .where(eq(schema.adminAccount.id, 1));
+          await logAuthFailure("AUTH_INVALID_CREDENTIALS", "admin");
           throw generic;
         }
         if (admin.isDefault === 1 && !ownerHere && !codeOk) {
           // Correct default password but no setup code: does not
           // count toward the lockout (mobile keyboards, first visit).
+          await logAuthFailure("AUTH_SETUP_CODE_REQUIRED", "admin");
           throw new Error("AUTH_SETUP_CODE_REQUIRED");
         }
         // A generated/env code used for the first sign-in is
@@ -5663,9 +5785,15 @@ export const Actions = {
       const profile = await findProfileByIdentifier(ctx, identifier);
       if (!profile) {
         await verifyPassword(args.password, DUMMY_PASSWORD_HASH);
+        await logAuthFailure("AUTH_INVALID_CREDENTIALS", "unknown");
         throw generic;
       }
-      assertNotLocked(profile.lockedUntil);
+      try {
+        assertNotLocked(profile.lockedUntil);
+      } catch (locked) {
+        await logAuthFailure("AUTH_LOCKED", "learner");
+        throw locked;
+      }
       const passwordOk = await verifyPassword(
         args.password,
         profile.passwordHash,
@@ -5678,6 +5806,7 @@ export const Actions = {
             updatedAt: new Date(),
           })
           .where(eq(schema.profiles.id, profile.id));
+        await logAuthFailure("AUTH_INVALID_CREDENTIALS", "learner");
         throw generic;
       }
       const token = await startSession(ctx, "profile", profile.id);
@@ -5990,8 +6119,19 @@ export const Actions = {
         "This code is invalid or expired. Ask the administrator for a new one.",
       );
       const db = ctx.db<typeof schema>();
+      const logResetFailure = () =>
+        recordErrorLog(ctx, {
+          source: "auth",
+          level: "warn",
+          message: "Password reset failed: invalid or expired one-time code",
+          code: "AUTH_RESET_CODE_INVALID",
+          action: "resetPasswordWithCode",
+        });
       const profile = await findProfileByIdentifier(ctx, args.username);
-      if (!profile) throw invalid;
+      if (!profile) {
+        await logResetFailure();
+        throw invalid;
+      }
       const requests = await db
         .select()
         .from(schema.passwordResetRequests)
@@ -6004,8 +6144,10 @@ export const Actions = {
         !issued ||
         !issued.codeExpiresAt ||
         issued.codeExpiresAt.getTime() < Date.now()
-      )
+      ) {
+        await logResetFailure();
         throw invalid;
+      }
       const normalized = args.code
         .trim()
         .toUpperCase()
@@ -6024,6 +6166,7 @@ export const Actions = {
             resolvedAt: attempts >= 5 ? new Date() : null,
           })
           .where(eq(schema.passwordResetRequests.id, issued.id));
+        await logResetFailure();
         throw invalid;
       }
       validateNewPassword(args.newPassword, profile.username, false);
@@ -7147,4 +7290,258 @@ export const Actions = {
       };
     },
   }),
-} satisfies ActionsModule;
+
+  /* ================= Error log (Admin → Error logs) ================= */
+
+  reportClientError: defineAction({
+    description:
+      "Records a client-side failure reported by the app itself (uncaught error, unhandled rejection, playlist player failure, NMT model download failure) in the admin error log. Bounded and anti-spam: short fields only, client/playlist/nmt sources only, identical reports de-duplicated, a global per-minute cap, and every field masked server-side (never a password, code, key, token or full email). Always answers ok so error reporting can never break the app.",
+    request: z.object({
+      source: z.enum(["client", "playlist", "nmt"]).default("client"),
+      level: z.enum(["warn", "error"]).default("error"),
+      message: z.string().trim().min(1).max(500),
+      code: z.string().trim().max(80).default(""),
+      page: z.string().trim().max(120).default(""),
+      detail: z.string().trim().max(1500).default(""),
+    }),
+    response: z.object({ ok: z.boolean(), accepted: z.boolean() }),
+    async handler(ctx, args) {
+      try {
+        const db = ctx.db<typeof schema>();
+        const since = Date.now() - 60_000;
+        const recent = await db
+          .select({
+            source: schema.errorLogs.source,
+            updatedAt: schema.errorLogs.updatedAt,
+            occurrences: schema.errorLogs.occurrences,
+          })
+          .from(schema.errorLogs)
+          .orderBy(desc(schema.errorLogs.updatedAt))
+          .limit(200);
+        const clientLastMinute = recent
+          .filter(
+            (r) =>
+              (r.source === "client" ||
+                r.source === "playlist" ||
+                r.source === "nmt") &&
+              r.updatedAt.getTime() >= since,
+          )
+          .reduce((sum, r) => sum + Math.min(r.occurrences, 10), 0);
+        if (clientLastMinute >= ERROR_LOG_CLIENT_MAX_PER_MINUTE)
+          return { ok: true, accepted: false };
+        const accepted = await recordErrorLog(ctx, {
+          source: args.source,
+          level: args.level,
+          message: args.message,
+          code: args.code,
+          page: args.page,
+          context: args.detail ? { detail: args.detail } : undefined,
+        });
+        return { ok: true, accepted };
+      } catch {
+        return { ok: true, accepted: false };
+      }
+    },
+  }),
+
+  adminListErrorLogs: defineAction({
+    description:
+      "Admin only (admin or super-admin session): lists recent error-log events (server, client, auth, email, NMT, playlist) newest first, with search and source/level/period filters and pagination. Events are masked at write time; retention is the 500 most recent / 30 days.",
+    request: z.object({
+      authToken: authTokenSchema,
+      source: z
+        .enum(["all", "server", "client", "auth", "email", "nmt", "playlist"])
+        .default("all"),
+      level: z.enum(["all", "info", "warn", "error"]).default("all"),
+      query: z.string().trim().max(200).default(""),
+      period: z.enum(["all", "24h", "7d", "30d"]).default("all"),
+      offset: z.number().int().min(0).max(500).default(0),
+      limit: z.number().int().min(1).max(100).default(25),
+    }),
+    response: z.object({
+      entries: z.array(
+        z.object({
+          id: z.string(),
+          source: z.string(),
+          level: z.string(),
+          message: z.string(),
+          code: z.string(),
+          action: z.string(),
+          page: z.string(),
+          context: z.string(),
+          occurrences: z.number(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+        }),
+      ),
+      total: z.number(),
+      stored: z.number(),
+      counts: z.record(z.string(), z.number()),
+    }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.authToken);
+      await purgeErrorLogs(ctx).catch(() => {});
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.errorLogs)
+        .orderBy(desc(schema.errorLogs.updatedAt))
+        .limit(500);
+      const sinceMs =
+        args.period === "24h"
+          ? Date.now() - 24 * 3600_000
+          : args.period === "7d"
+            ? Date.now() - 7 * 24 * 3600_000
+            : args.period === "30d"
+              ? Date.now() - 30 * 24 * 3600_000
+              : 0;
+      const filtered = rows.filter((r) =>
+        matchesErrorLogFilter(
+          {
+            source: r.source,
+            level: r.level,
+            message: r.message,
+            code: r.code,
+            action: r.action,
+            page: r.page,
+            context: r.context,
+            updatedAtMs: r.updatedAt.getTime(),
+          },
+          {
+            source: args.source,
+            level: args.level,
+            query: args.query,
+            sinceMs,
+          },
+        ),
+      );
+      const counts: Record<string, number> = {};
+      for (const r of rows) counts[r.source] = (counts[r.source] ?? 0) + 1;
+      return {
+        entries: filtered
+          .slice(args.offset, args.offset + args.limit)
+          .map((r) => ({
+            id: r.id,
+            source: r.source,
+            level: r.level,
+            message: r.message,
+            code: r.code,
+            action: r.action,
+            page: r.page,
+            context: r.context,
+            occurrences: r.occurrences,
+            createdAt: r.createdAt.toISOString(),
+            updatedAt: r.updatedAt.toISOString(),
+          })),
+        total: filtered.length,
+        stored: rows.length,
+        counts,
+      };
+    },
+  }),
+
+  adminClearErrorLogs: defineAction({
+    description:
+      "Admin only (admin or super-admin session): permanently clears every stored error-log event. The panel asks for confirmation first.",
+    request: z.object({ authToken: authTokenSchema }),
+    response: z.object({ ok: z.boolean(), cleared: z.number() }),
+    async handler(ctx, args) {
+      await requireAdmin(ctx, args.authToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select({ id: schema.errorLogs.id })
+        .from(schema.errorLogs);
+      if (rows.length) await db.delete(schema.errorLogs);
+      return { ok: true, cleared: rows.length };
+    },
+  }),
+};
+
+/* Server-error capture for every action (Admin → Error logs):
+   any handler failure is recorded (masked, de-duplicated, bounded
+   retention) before the original error is rethrown unchanged, so
+   client behaviour and generic auth messages are untouched.
+   Authentication failures already recorded at their source in
+   signIn / resetPasswordWithCode are not double-logged; admin
+   access denials and expired sessions are classified as auth.
+   The error-log actions themselves are excluded (a failing log
+   read must not write, and clearing must stay cleared). */
+function withErrorLogging<T extends ActionsModule>(actions: T): T {
+  const wrapped: Record<string, unknown> = {};
+  for (const [name, def] of Object.entries(actions)) {
+    const action = def as {
+      handler: (ctx: Ctx, args: never) => Promise<unknown>;
+    };
+    wrapped[name] = {
+      ...def,
+      handler: async (ctx: Ctx, args: never) => {
+        try {
+          return await action.handler(ctx, args);
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          const alreadyLogged =
+            message.startsWith("AUTH_INVALID_CREDENTIALS") ||
+            message.startsWith("AUTH_LOCKED") ||
+            message.startsWith("AUTH_SETUP_CODE_REQUIRED") ||
+            message.startsWith("This code is invalid or expired");
+          const excluded =
+            name === "reportClientError" ||
+            name === "adminListErrorLogs" ||
+            name === "adminClearErrorLogs";
+          if (!alreadyLogged && !excluded) {
+            const accessDenied =
+              message.startsWith("Admin only") ||
+              message.startsWith("Super-admin only") ||
+              message.startsWith("Owner only");
+            const sessionExpired = message === "AUTH_SESSION_EXPIRED";
+            const antiBot = message.startsWith("Anti-bot check failed");
+            /* Expected business/validation failures (a sentence the
+               learner was meant to read) are warnings; technical
+               failures are errors. */
+            const technical =
+              (error instanceof Error && error.name !== "Error") ||
+              /failed query|no such table|sqlite|typeerror|referenceerror|fetch failed|network|timeout|econn|handle_cross_request|promise/i.test(
+                message,
+              );
+            await recordErrorLog(ctx, {
+              source:
+                accessDenied || sessionExpired || antiBot ? "auth" : "server",
+              level:
+                accessDenied || sessionExpired || antiBot || !technical
+                  ? "warn"
+                  : "error",
+              message: accessDenied
+                ? "Admin access denied"
+                : sessionExpired
+                  ? "Session expired"
+                  : antiBot
+                    ? "Anti-bot check failed"
+                    : message,
+              code: accessDenied
+                ? "ADMIN_ACCESS_DENIED"
+                : sessionExpired
+                  ? "AUTH_SESSION_EXPIRED"
+                  : antiBot
+                    ? "AUTH_ANTIBOT_FAILED"
+                  : /^[A-Z][A-Z0-9_]{2,}(:|$)/.test(message)
+                    ? message.split(":")[0]
+                    : error instanceof Error
+                      ? error.name
+                      : "Error",
+              action: name,
+              context:
+                error instanceof Error && error.stack
+                  ? { detail: error.stack.split("\n").slice(0, 6).join("\n") }
+                  : undefined,
+            });
+          }
+          throw error;
+        }
+      },
+    };
+  }
+  return wrapped as T;
+}
+
+export const Actions = withErrorLogging(rawActions);

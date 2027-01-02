@@ -370,3 +370,49 @@ export const friendships = sqliteTable(
     ),
   ],
 );
+
+// Error log (Admin → Error logs, Lam 2027-01-02): recent server /
+// client / auth / email / NMT / playlist failures for the admin
+// panel. Every free-text field is masked at write time (see
+// server/src/error-log.ts): never a password, one-time code, API
+// key, session token, full user email or personal data.
+// Identical failures inside a short window bump `occurrences`
+// and `updated_at` (last seen) instead of adding rows
+// (fingerprint de-duplication / anti-spam). Retention is bounded
+// (500 most recent, 30 days) and purged on write. Read / clear
+// are admin-session only, enforced in the actions.
+export const errorLogs = sqliteTable(
+  "error_logs",
+  {
+    id: text("id").primaryKey(),
+    source: text("source", {
+      enum: ["server", "client", "auth", "email", "nmt", "playlist"],
+    })
+      .notNull()
+      .default("server"),
+    level: text("level", { enum: ["info", "warn", "error"] })
+      .notNull()
+      .default("error"),
+    message: text("message").notNull().default(""),
+    code: text("code").notNull().default(""),
+    action: text("action").notNull().default(""),
+    page: text("page").notNull().default(""),
+    context: text("context").notNull().default(""),
+    fingerprint: text("fingerprint").notNull().default(""),
+    occurrences: integer("occurrences").notNull().default(1),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("error_logs_updated_idx").on(table.updatedAt),
+    index("error_logs_fingerprint_idx").on(
+      table.fingerprint,
+      table.updatedAt,
+    ),
+    index("error_logs_source_idx").on(table.source, table.updatedAt),
+  ],
+);
