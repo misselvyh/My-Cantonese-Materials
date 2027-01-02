@@ -72,10 +72,20 @@ function assembledWasmUrl(): Promise<string> {
   return wasmBlobUrlPromise;
 }
 
+/* One Blob URL per runtime source, reused for every line:
+ * creating a fresh copy of the multi-MB ORT/tokenizer sources
+ * per line (and never revoking it) kept piling copies into the
+ * blob store during a 5-line diagnostic on a phone. */
+const blobModuleUrls = new Map<string, string>();
 function blobModuleUrl(source: unknown): string {
-  return URL.createObjectURL(
-    new Blob([source as unknown as string], { type: "text/javascript" }),
+  const text = source as unknown as string;
+  const cached = blobModuleUrls.get(text);
+  if (cached) return cached;
+  const url = URL.createObjectURL(
+    new Blob([text], { type: "text/javascript" }),
   );
+  blobModuleUrls.set(text, url);
+  return url;
 }
 
 export type NmtModelId = "hyMt" | "tokenizer";
@@ -257,14 +267,13 @@ async function readModelStatuses(): Promise<NmtModelStatus[]> {
     // earlier silent idb failure): measure the real cached
     // files and repair the record, instead of reporting
     // "not installed" over a complete 1.4 GB cache.
+    /* Content-Length headers only: materialising the 1.4 GB
+       external-data file as a Blob just to measure it (the old
+       code) is exactly the kind of peak that kills a phone tab.
+       A file without a length header stays unmeasured (0). */
     for (const file of MODEL_FILES) {
       const known = present.get(file) || 0;
-      if (known > 0) {
-        downloadedBytes += known;
-      } else {
-        const hit = await cache.match(modelFileUrl(NMT_MODEL_REPO, file));
-        if (hit) downloadedBytes += (await hit.clone().blob()).size;
-      }
+      if (known > 0) downloadedBytes += known;
     }
   }
   const main: NmtModelStatus = {
@@ -511,7 +520,9 @@ export async function downloadNmtModel(
       const url = modelFileUrl(model.repo, file);
       const cached = await cache.match(url);
       if (cached) {
-        const size = (await cached.clone().blob()).size;
+        /* Header only — never materialise a cached 1.4 GB file
+           as a Blob just to measure it on a phone. */
+        const size = Number(cached.headers.get("content-length") || 0) || 0;
         downloaded += size;
         onProgress(downloaded, model.approxBytes, {
           file, fileDownloaded: size, fileTotal: size,
@@ -730,10 +741,39 @@ function ensureWorker(): Worker {
  *  generation timeout cancels only that line (the loaded
  *  session stays warm); only a load timeout or a worker
  *  that ignores cancellation terminates the worker. */
-export async function translateWithNmt(
+export interface NmtTranslateOpts {
+  timeoutMs: number;
+  confidenceThreshold: number;
+  /** Bound generation (diagnostic: 96 — excerpt lines are short;
+   *  the 256 default only grows the KV cache on a phone). */
+  maxNewTokens?: number;
+  /** Mobile guardrail: refuse the WASM path instead of loading
+   *  1.4 GB of weights into the WASM heap when no WebGPU adapter
+   *  is really available (the tab-crash path). */
+  requireWebGpu?: boolean;
+}
+
+/* Strictly one line at a time, whatever the caller does: two
+ * overlapping generations would double the KV/logits footprint
+ * next to the 1.4 GB session. */
+let nmtQueue: Promise<unknown> = Promise.resolve();
+export function translateWithNmt(
   source: string,
   target: "en" | "fr" | "zh",
-  opts: { timeoutMs: number; confidenceThreshold: number },
+  opts: NmtTranslateOpts,
+): Promise<NmtAttempt> {
+  const run = nmtQueue.then(
+    () => translateWithNmtOnce(source, target, opts),
+    () => translateWithNmtOnce(source, target, opts),
+  );
+  nmtQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function translateWithNmtOnce(
+  source: string,
+  target: "en" | "fr" | "zh",
+  opts: NmtTranslateOpts,
 ): Promise<NmtAttempt> {
   const startedAt = Date.now();
   const timeouts = nmtTimeouts(opts.timeoutMs, webGpuAvailable());
@@ -904,6 +944,8 @@ export async function translateWithNmt(
           model: modelFileUrl(NMT_MODEL_REPO, "onnx/model_q4.onnx"),
           externalData: modelFileUrl(NMT_MODEL_REPO, "onnx/model_q4.onnx_data"),
         },
+        maxNewTokens: opts.maxNewTokens || 0,
+        requireWebGpu: !!opts.requireWebGpu,
         ortUrl: blobModuleUrl(ortSource),
         tokenizerUrl: blobModuleUrl(tokenizerSource),
         wasmUrl,

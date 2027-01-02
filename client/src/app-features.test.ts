@@ -519,7 +519,7 @@ describe("music: YouTube load retries before failure (2027-01-02)", () => {
   });
   test("wiring: diagnostic replays 5 lines, separated from history", () => {
     expect(legacy).toContain("beginNmtDiagnosticRun(trigger||\"button\")");
-    expect(legacy).toContain("translateLyricsLineAsync(line.source,line.target,runMeta)");
+    expect(legacy).toContain("translateLyricsLineAsync(line.source,line.target,runMeta,{");
     expect(legacy).toContain("finishNmtDiagnosticRun(runMeta,completed,error)");
     expect(legacy).toContain("summarizeNmtDiagnosticRun(");
     expect(legacy).toContain('runNmtExcerptDiagnostic("after_install")');

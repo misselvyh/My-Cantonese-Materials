@@ -22,6 +22,15 @@ const cedictAssetUrl = cedictDataUrl as unknown as string;
 
 let loading: Promise<Record<string, string[]>> | null = null;
 
+/** Drop the parsed index (~15 MB JSON, far more as JS objects)
+ *  before the 1.4 GB NMT session loads on a phone: keeping both
+ *  resident contributed to the 2027-01-02 tab crash during the
+ *  NMT diagnostic. The next loadCedictIndex() refetches the
+ *  asset (browser-cached) and reparses it. */
+export function releaseCedictIndex(): void {
+  loading = null;
+}
+
 /** Word (traditional or simplified) -> English definitions. */
 export function loadCedictIndex(): Promise<Record<string, string[]>> {
   if (!loading) {

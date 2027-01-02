@@ -4,6 +4,7 @@
  * an [NMT] result: fallback lines keep their real path.
  * Run: bun test client/src/nmt-diagnostics.test.ts */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   NMT_EXCERPT_LINES,
   beginNmtDiagnosticRun,
@@ -16,6 +17,15 @@ import {
   nmtDiagnosticNeedsRun,
   recordNmtTrace,
   summarizeNmtDiagnosticRun,
+  updateNmtDiagnosticRunProgress,
+  pauseNmtDiagnosticRun,
+  detectInterruptedNmtDiagnosticRun,
+  markNmtDiagnosticInterrupted,
+  assessNmtDiagnosticRisk,
+  beginNmtHeavyOp,
+  loadNmtHeavyOp,
+  clearNmtHeavyOp,
+  detectInterruptedNmtHeavyOp,
   type NmtDiagnosticState,
   type NmtTraceLine,
 } from "./nmt-diagnostics";
@@ -289,5 +299,152 @@ describe("current run vs history (Lam, 2027-01-02 export)", () => {
     clearNmtTrace(storage);
     expect(loadNmtTrace(storage)).toEqual([]);
     expect(loadNmtDiagnosticRun(storage)).toBeNull();
+  });
+});
+
+describe("crash-safe diagnostic (Lam S23 Ultra, 2027-01-02)", () => {
+  test("started without finish -> interrupted at the persisted line, logged once", () => {
+    const storage = fakeStorage();
+    let meta = beginNmtDiagnosticRun(
+      "button", storage, new Date("2027-01-02T01:00:00.000Z"));
+    // Line 1 done, line 2 persisted as in-progress, then the tab dies.
+    meta = updateNmtDiagnosticRunProgress(
+      meta, { currentLine: 2, completedLines: 1 }, storage);
+    const reloaded = loadNmtDiagnosticRun(storage);
+    const det = detectInterruptedNmtDiagnosticRun(reloaded, null);
+    expect(det).toEqual({ interrupted: true, atLine: 2 });
+    // The live run of the current page is never an interruption.
+    expect(detectInterruptedNmtDiagnosticRun(reloaded, meta.runId)
+      .interrupted).toBe(false);
+    const marked = markNmtDiagnosticInterrupted(reloaded!, storage);
+    expect(marked.status).toBe("interrupted");
+    expect(marked.interruptionLogged).toBe(true);
+    // Next reload: no duplicate detection / log entry.
+    expect(detectInterruptedNmtDiagnosticRun(
+      loadNmtDiagnosticRun(storage), null).interrupted).toBe(false);
+    // Partial results stay visible, criterion undecided.
+    const partial = [line("NMT", { run_id: meta.runId })];
+    const { currentRun } = summarizeNmtDiagnosticRun(
+      installedState(), partial, loadNmtDiagnosticRun(storage));
+    expect(currentRun.status).toBe("interrupted");
+    expect(currentRun.interruptedAtLine).toBe(2);
+    expect(currentRun.completedLines).toBe(1);
+    expect(currentRun.criterion.met).toBeNull();
+    expect(currentRun.note).toContain("interrupted at line 2");
+    expect(nmtDiagnosticNeedsRun(
+      installedState(), partial, loadNmtDiagnosticRun(storage))).toBe(true);
+  });
+
+  test("normally finished run -> no false interruption alert", () => {
+    const storage = fakeStorage();
+    const meta = beginNmtDiagnosticRun("button", storage);
+    finishNmtDiagnosticRun(meta, 5, "", storage);
+    expect(detectInterruptedNmtDiagnosticRun(
+      loadNmtDiagnosticRun(storage), null).interrupted).toBe(false);
+  });
+
+  test("light mode: pause/resume keeps one run, criterion at 5 lines", () => {
+    const storage = fakeStorage();
+    let meta = beginNmtDiagnosticRun(
+      "light", storage, new Date("2027-01-02T01:10:00.000Z"),
+      { mode: "light" });
+    expect(meta.mode).toBe("light");
+    const lines = [];
+    for (let i = 0; i < 5; i++) {
+      meta = updateNmtDiagnosticRunProgress(
+        meta, { status: "running", currentLine: i + 1 }, storage);
+      lines.push(line(i === 4 ? "IMPROVED_RULES" : "NMT",
+        { run_id: meta.runId }));
+      meta = i < 4
+        ? pauseNmtDiagnosticRun(meta, i + 1, storage)
+        : finishNmtDiagnosticRun(meta, 5, "", storage);
+      if (i < 4) {
+        // Paused between lines is resumable, never "interrupted".
+        expect(loadNmtDiagnosticRun(storage)?.status).toBe("paused");
+        expect(detectInterruptedNmtDiagnosticRun(
+          loadNmtDiagnosticRun(storage), null).interrupted).toBe(false);
+        const { currentRun } = summarizeNmtDiagnosticRun(
+          installedState(), lines, loadNmtDiagnosticRun(storage));
+        expect(currentRun.status).toBe("paused");
+        expect(currentRun.nextLineIndex).toBe(i + 1);
+      }
+    }
+    const { currentRun } = summarizeNmtDiagnosticRun(
+      installedState(), lines, loadNmtDiagnosticRun(storage));
+    expect(currentRun.status).toBe("completed");
+    expect(currentRun.mode).toBe("light");
+    expect(currentRun.passCount).toBe(4);
+    expect(currentRun.criterion.met).toBe(true);
+  });
+
+  test("risk guardrail: mobile / low memory / no WebGPU -> light; desktop free", () => {
+    const s23 = assessNmtDiagnosticRisk({
+      userAgent: "Mozilla/5.0 (Linux; Android 14; SM-S918B) Mobile",
+      deviceMemoryGb: 8, webgpuAdapter: true,
+    });
+    expect(s23.mobile).toBe(true);
+    expect(s23.recommendLight).toBe(true);
+    const desktop = assessNmtDiagnosticRisk({
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      deviceMemoryGb: 16, webgpuAdapter: true,
+    });
+    expect(desktop.constrained).toBe(false);
+    expect(desktop.recommendLight).toBe(false);
+    expect(assessNmtDiagnosticRisk({
+      userAgent: "Mozilla/5.0 (Windows NT 10.0)",
+      webgpuAdapter: false,
+    }).recommendLight).toBe(true);
+    expect(assessNmtDiagnosticRisk({
+      userAgent: "Mozilla/5.0 (X11; Linux x86_64)",
+      deviceMemoryGb: 4, webgpuAdapter: true,
+    }).reasons).toContain("device_memory_4gb");
+  });
+
+  test("download marker: unfinished -> interrupted once, cleared -> silent", () => {
+    const storage = fakeStorage();
+    const marker = beginNmtHeavyOp("download", "hyMt", storage);
+    expect(detectInterruptedNmtHeavyOp(loadNmtHeavyOp(storage), null))
+      .toBe(true);
+    expect(detectInterruptedNmtHeavyOp(loadNmtHeavyOp(storage), marker.id))
+      .toBe(false);
+    clearNmtHeavyOp(storage);
+    expect(loadNmtHeavyOp(storage)).toBeNull();
+    expect(detectInterruptedNmtHeavyOp(loadNmtHeavyOp(storage), null))
+      .toBe(false);
+  });
+});
+
+describe("crash breadcrumb + memory wiring (source)", () => {
+  const legacy = readFileSync(
+    new URL("./legacy.ts", import.meta.url), "utf8");
+  const worker = readFileSync(
+    new URL("./nmt-worker.js", import.meta.url), "utf8");
+  const nmt = readFileSync(new URL("./nmt.ts", import.meta.url), "utf8");
+
+  test("breadcrumb is awaited before each line reaches the model", () => {
+    const run = legacy.slice(legacy.indexOf("runNmtExcerptDiagnostic"));
+    const breadcrumbAt = run.indexOf("NMT_DIAGNOSTIC_LINE_STARTED");
+    const translateAt = run.indexOf("translateLyricsLineAsync(line.source");
+    expect(breadcrumbAt).toBeGreaterThan(-1);
+    expect(translateAt).toBeGreaterThan(breadcrumbAt);
+    expect(run).toContain("await nmtBreadcrumb");
+    expect(run).toContain("NMT_DIAGNOSTIC_FINISHED");
+    expect(run).toContain("releaseDictsForNmt()");
+    expect(run).toContain("stopNmtWorker()");
+    expect(run).toContain("maxNewTokens:96");
+    expect(run).toContain("requireWebGpu:risk.constrained");
+  });
+
+  test("worker: sequential load, dropped copies, disposed tensors, WebGPU gate", () => {
+    expect(worker).not.toContain("Promise.all([\n      cachedJson");
+    expect(worker).toContain("externalData = null");
+    expect(worker).toContain("disposeTensor(logitsTensor)");
+    expect(worker).toContain("webgpu_required");
+    expect(worker).toContain("enableCpuMemArena: false");
+  });
+
+  test("main thread never materialises the 1.4 GB file to measure it", () => {
+    expect(nmt).not.toContain("clone().blob()");
+    expect(nmt).toContain("requireWebGpu");
   });
 });

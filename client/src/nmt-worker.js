@@ -55,17 +55,29 @@ async function loadRuntime(msg) {
   ]);
   ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl, mjs: msg.mjsUrl };
   ort.env.wasm.numThreads = 1;
-  const [tokenizerJson, tokenizerConfig, modelBytes, externalData] =
-    await Promise.all([
-      cachedJson(msg.cacheName, msg.files.tokenizer),
-      cachedJson(msg.cacheName, msg.files.tokenizerConfig),
-      cachedBytes(msg.cacheName, msg.files.model),
-      cachedBytes(msg.cacheName, msg.files.externalData),
-    ]);
+  /* Sequential loads, smallest first, the 1.4 GB external data
+     LAST and only for the session creation: the old Promise.all
+     held tokenizer JSON + graph + 1.4 GB weights in the JS heap
+     at once, then ORT copied the weights again into GPU/WASM
+     memory — the peak that killed the tab on Lam's S23 Ultra
+     (2027-01-02). References are dropped right after the
+     session exists so the JS copies can be collected. */
+  let tokenizerJson = await cachedJson(msg.cacheName, msg.files.tokenizer);
+  const tokenizerConfig = await cachedJson(
+    msg.cacheName, msg.files.tokenizerConfig);
   const tokenizer = new tokenizers.Tokenizer(tokenizerJson, tokenizerConfig);
+  tokenizerJson = null;
+  let modelBytes = await cachedBytes(msg.cacheName, msg.files.model);
+  let externalData = await cachedBytes(
+    msg.cacheName, msg.files.externalData);
+  const downloadedBytes = modelBytes.byteLength + externalData.byteLength;
   const options = (providers) => ({
     executionProviders: providers,
     externalData: [{ path: "model_q4.onnx_data", data: externalData }],
+    /* Do not retain CPU arenas / memory patterns next to the
+       weights on a phone. */
+    enableCpuMemArena: false,
+    enableMemPattern: false,
   });
   let session = null;
   let device = "wasm";
@@ -73,7 +85,10 @@ async function loadRuntime(msg) {
   /* Explicit WebGPU error handling: no navigator.gpu, no
      adapter, or a throwing adapter request all fall back to
      WASM with the reason recorded (deviceErrors), never a
-     crash. A WebGPU session failure does the same. */
+     crash. A WebGPU session failure does the same — except
+     when the caller requires WebGPU (mobile diagnostic): then
+     loading 1.4 GB into the WASM heap is refused outright
+     with a clear error instead of crashing the tab. */
   let webgpuUsable = false;
   if (typeof navigator === "undefined" || !("gpu" in navigator)) {
     errors.push("webgpu: not available (navigator.gpu missing)");
@@ -89,7 +104,17 @@ async function loadRuntime(msg) {
         String((error && error.message) || error) + ")");
     }
   }
-  const attempts = webgpuUsable ? [["webgpu"], ["wasm"]] : [["wasm"]];
+  if (msg.requireWebGpu && !webgpuUsable) {
+    modelBytes = null;
+    externalData = null;
+    throw new Error(
+      "webgpu_required: no WebGPU adapter on this device; " +
+      "refusing to load the 1.4 GB model into WASM memory on " +
+      "mobile (" + errors.join("; ") + ")");
+  }
+  const attempts = webgpuUsable
+    ? (msg.requireWebGpu ? [["webgpu"]] : [["webgpu"], ["wasm"]])
+    : [["wasm"]];
   for (const providers of attempts) {
     try {
       session = await ort.InferenceSession.create(modelBytes, options(providers));
@@ -99,6 +124,10 @@ async function loadRuntime(msg) {
       errors.push(providers[0] + ": " + String((error && error.message) || error));
     }
   }
+  /* Session owns its weights now (GPU buffers / WASM heap):
+     drop the JS-side copies immediately. */
+  modelBytes = null;
+  externalData = null;
   if (!session) throw new Error("ONNX session failed (" + errors.join("; ") + ")");
   runtime = {
     ort,
@@ -106,7 +135,7 @@ async function loadRuntime(msg) {
     session,
     device,
     deviceErrors: errors,
-    downloadedBytes: modelBytes.byteLength + externalData.byteLength,
+    downloadedBytes,
   };
   return runtime;
 }
@@ -161,7 +190,16 @@ async function generate(msg) {
   }
   let stepIds = ids;
   let position = 0;
-  for (let step = 0; step < MAX_NEW_TOKENS; step++) {
+  const maxNewTokens = Math.min(
+    MAX_NEW_TOKENS,
+    Math.max(16, Number(msg.maxNewTokens) || MAX_NEW_TOKENS));
+  const disposeTensor = (tensor) => {
+    if (tensor && typeof tensor.dispose === "function") {
+      try { tensor.dispose(); } catch { /* already released */ }
+    }
+  };
+  try {
+  for (let step = 0; step < maxNewTokens; step++) {
     if (cancelledIds.has(msg.id)) {
       const cancelled = new Error("cancelled");
       cancelled.name = "NmtCancelled";
@@ -181,6 +219,12 @@ async function generate(msg) {
         [1, seq]),
     });
     const outputs = await session.run(feeds);
+    /* Feed tensors (ids/mask/positions) are per-step: release
+       them now instead of leaving GPU buffers to the GC. The
+       past KV tensors are disposed when replaced below. */
+    disposeTensor(feeds.input_ids);
+    disposeTensor(feeds.attention_mask);
+    disposeTensor(feeds.position_ids);
     const logitsTensor = outputs.logits;
     const dims = logitsTensor.dims;
     const vocab = dims[dims.length - 1];
@@ -217,13 +261,12 @@ async function generate(msg) {
       nextPast["past_key_values." + i + ".key"] = outputs["present." + i + ".key"];
       nextPast["past_key_values." + i + ".value"] = outputs["present." + i + ".value"];
     }
-    for (const key of Object.keys(past)) {
-      const tensor = past[key];
-      if (tensor && typeof tensor.dispose === "function") {
-        try { tensor.dispose(); } catch { /* already released */ }
-      }
-    }
+    for (const key of Object.keys(past)) disposeTensor(past[key]);
     past = nextPast;
+    /* Logits are [1, seq, 120832] float32 (~24 MB on the prompt
+       step): dispose right after reading the last position,
+       every step, instead of accumulating GPU buffers. */
+    disposeTensor(logitsTensor);
     position += seq;
     if (firstTokenMs === null) {
       firstTokenMs = Date.now() - generationStarted;
@@ -235,6 +278,11 @@ async function generate(msg) {
     if (bestId === EOS_ID) break;
     generated.push(bestId);
     stepIds = [bestId];
+  }
+  } finally {
+    /* KV cache of this line never outlives the line. */
+    for (const key of Object.keys(past)) disposeTensor(past[key]);
+    past = {};
   }
   const translation = tokenizer
     .decode(generated, { skip_special_tokens: true })

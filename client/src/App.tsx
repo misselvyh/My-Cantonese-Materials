@@ -514,7 +514,7 @@ export function App() {
       }),
       reportClientError: (args: {
         source: "client" | "playlist" | "nmt";
-        level: "warn" | "error";
+        level: "info" | "warn" | "error";
         message: string;
         code: string;
         page: string;

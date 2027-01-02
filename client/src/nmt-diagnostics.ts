@@ -100,16 +100,32 @@ export const NMT_DIAGNOSTIC_RUN_KEY = "cantonese-nmt-diagnostic-run-v1";
  *  up old history as a current result — Lam's 2027-01-02 export
  *  mixed a freshly installed model with 200 pre-install trace
  *  lines and no post-install run at all. */
+export type NmtDiagnosticMode = "full" | "light";
+
 export interface NmtDiagnosticRunMeta {
   runId: string;
   startedAt: string;
   finishedAt: string | null;
-  status: "running" | "completed" | "failed";
+  /** "paused" = light mode between two lines (resumable, same
+   *  run id); "interrupted" = a run still marked "running" was
+   *  found on a later page load — the tab died mid-run (Lam,
+   *  2027-01-02: Chrome "Aw, Snap" during the diagnostic on her
+   *  S23 Ultra, with no trace anywhere). */
+  status: "running" | "paused" | "interrupted" | "completed" | "failed";
   expectedLines: number;
   completedLines: number;
   error: string;
-  /** "button" | "download" | "after_install" */
+  /** "button" | "download" | "after_install" | "light" */
   trigger: string;
+  /** Absent on runs recorded before 2027-01-02 (= "full"). */
+  mode?: NmtDiagnosticMode;
+  /** 1-based line currently being translated (persisted BEFORE
+   *  the line starts, so a crash names the exact line). */
+  currentLine?: number;
+  updatedAt?: string;
+  /** True once the interruption has been written to the admin
+   *  error log, so reloads never duplicate the entry. */
+  interruptionLogged?: boolean;
 }
 
 export function createNmtDiagnosticRunId(
@@ -213,6 +229,7 @@ export function beginNmtDiagnosticRun(
   trigger: string,
   storage: TraceStorage | null = defaultStorage(),
   now: Date = new Date(),
+  opts: { mode?: NmtDiagnosticMode } = {},
 ): NmtDiagnosticRunMeta {
   return saveNmtDiagnosticRun(
     {
@@ -224,9 +241,203 @@ export function beginNmtDiagnosticRun(
       completedLines: 0,
       error: "",
       trigger: trigger || "button",
+      mode: opts.mode || "full",
+      currentLine: 0,
+      updatedAt: now.toISOString(),
+      interruptionLogged: false,
     },
     storage,
   );
+}
+
+/** Persist progress BEFORE a line starts (currentLine) and after
+ *  it lands (completedLines): if the tab dies during the line,
+ *  the next load knows exactly which line killed it and which
+ *  results already exist in the trace. */
+export function updateNmtDiagnosticRunProgress(
+  meta: NmtDiagnosticRunMeta,
+  patch: {
+    currentLine?: number;
+    completedLines?: number;
+    status?: NmtDiagnosticRunMeta["status"];
+  },
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtDiagnosticRunMeta {
+  return saveNmtDiagnosticRun(
+    { ...meta, ...patch, updatedAt: now.toISOString() },
+    storage,
+  );
+}
+
+/** Light mode between lines: the run stays resumable under the
+ *  same run id instead of being closed as a 1-line "result". */
+export function pauseNmtDiagnosticRun(
+  meta: NmtDiagnosticRunMeta,
+  completedLines: number,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtDiagnosticRunMeta {
+  return saveNmtDiagnosticRun(
+    {
+      ...meta,
+      status: "paused",
+      completedLines,
+      currentLine: 0,
+      updatedAt: now.toISOString(),
+    },
+    storage,
+  );
+}
+
+/** A run still "running" that is not the live run of this page
+ *  load means the previous page died mid-diagnostic (tab crash /
+ *  OOM kill): a normal finish, pause or failure always rewrites
+ *  the status before the page can go away. */
+export function detectInterruptedNmtDiagnosticRun(
+  meta: NmtDiagnosticRunMeta | null,
+  liveRunId: string | null,
+): { interrupted: boolean; atLine: number } {
+  if (!meta || meta.status !== "running" || meta.runId === liveRunId)
+    return { interrupted: false, atLine: 0 };
+  const atLine = Math.min(
+    meta.expectedLines || NMT_EXCERPT_LINES.length,
+    Math.max(1, meta.currentLine || meta.completedLines + 1),
+  );
+  return { interrupted: true, atLine };
+}
+
+/** Mark the interruption once (status + logged flag) so the
+ *  admin panel shows it and later reloads never re-log it. */
+export function markNmtDiagnosticInterrupted(
+  meta: NmtDiagnosticRunMeta,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtDiagnosticRunMeta {
+  return saveNmtDiagnosticRun(
+    {
+      ...meta,
+      status: "interrupted",
+      finishedAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      interruptionLogged: true,
+      error:
+        meta.error ||
+        "interrupted at line " +
+          detectInterruptedNmtDiagnosticRun(meta, null).atLine +
+          " (tab crash / probable memory limit)",
+    },
+    storage,
+  );
+}
+
+/* ---- Heavy-operation marker (model download) ----
+ * Same principle as the diagnostic run: a marker written before
+ * the heavy work and cleared on normal finish. A marker found
+ * on a later load = the tab died during the operation. */
+export const NMT_HEAVY_OP_KEY = "cantonese-nmt-heavy-op-v1";
+
+export interface NmtHeavyOpMarker {
+  kind: string; // "download"
+  id: string;
+  startedAt: string;
+  detail: string;
+}
+
+export function beginNmtHeavyOp(
+  kind: string,
+  detail: string,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtHeavyOpMarker {
+  const marker: NmtHeavyOpMarker = {
+    kind,
+    id: createNmtDiagnosticRunId(now),
+    startedAt: now.toISOString(),
+    detail: detail || "",
+  };
+  if (storage) {
+    try {
+      storage.setItem(NMT_HEAVY_OP_KEY, JSON.stringify(marker));
+    } catch {
+      /* best-effort */
+    }
+  }
+  return marker;
+}
+
+export function loadNmtHeavyOp(
+  storage: TraceStorage | null = defaultStorage(),
+): NmtHeavyOpMarker | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(NMT_HEAVY_OP_KEY);
+    const parsed = raw ? (JSON.parse(raw) as NmtHeavyOpMarker) : null;
+    return parsed && parsed.id && parsed.kind ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearNmtHeavyOp(
+  storage: TraceStorage | null = defaultStorage(),
+): void {
+  try {
+    storage?.removeItem(NMT_HEAVY_OP_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function detectInterruptedNmtHeavyOp(
+  marker: NmtHeavyOpMarker | null,
+  liveId: string | null,
+): boolean {
+  return !!marker && marker.id !== liveId;
+}
+
+/* ---- Mobile / constrained-memory guardrail ----
+ * The 1.4 GB q4 session plus the app can exceed a phone tab's
+ * memory budget even on a flagship (S23 Ultra crash,
+ * 2027-01-02). Detect the constrained case and recommend the
+ * light one-line-at-a-time mode; desktop is never blocked. */
+export interface NmtDiagnosticRisk {
+  mobile: boolean;
+  constrained: boolean;
+  recommendLight: boolean;
+  reasons: string[];
+}
+
+export function assessNmtDiagnosticRisk(env: {
+  userAgent?: string;
+  deviceMemoryGb?: number | null;
+  hardwareConcurrency?: number | null;
+  coarsePointer?: boolean;
+  webgpuAdapter?: boolean | null;
+}): NmtDiagnosticRisk {
+  const ua = String(env.userAgent || "");
+  const mobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+    (!!env.coarsePointer && /Macintosh/i.test(ua)); // iPad desktop UA
+  const reasons: string[] = [];
+  if (mobile) reasons.push("mobile");
+  if (
+    typeof env.deviceMemoryGb === "number" &&
+    env.deviceMemoryGb > 0 &&
+    env.deviceMemoryGb <= 4
+  )
+    reasons.push("device_memory_" + env.deviceMemoryGb + "gb");
+  if (env.webgpuAdapter === false) reasons.push("no_webgpu_adapter");
+  const constrained =
+    mobile ||
+    reasons.includes("no_webgpu_adapter") ||
+    reasons.some((r) => r.startsWith("device_memory_"));
+  return {
+    mobile,
+    constrained,
+    recommendLight: constrained,
+    reasons,
+  };
 }
 
 export function finishNmtDiagnosticRun(
@@ -281,7 +492,19 @@ export interface NmtDiagnosticRunSummary {
    *  and still describes the current installation. */
   ran: boolean;
   isCurrent: boolean;
-  status: "not_run" | "running" | "completed" | "failed" | "stale";
+  status:
+    | "not_run"
+    | "running"
+    | "paused"
+    | "interrupted"
+    | "completed"
+    | "failed"
+    | "stale";
+  mode: NmtDiagnosticMode;
+  /** 1-based line the run died on (interrupted only, else 0). */
+  interruptedAtLine: number;
+  /** 0-based index of the next line to run in light mode. */
+  nextLineIndex: number;
   runId: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -318,6 +541,9 @@ export function summarizeNmtDiagnosticRun(
     startedAt: null,
     finishedAt: null,
     trigger: "",
+    mode: "full" as NmtDiagnosticMode,
+    interruptedAtLine: 0,
+    nextLineIndex: 0,
     expectedLines: total,
     completedLines: 0,
     passCount: 0,
@@ -386,6 +612,15 @@ export function summarizeNmtDiagnosticRun(
       startedAt: runMeta.startedAt,
       finishedAt: runMeta.finishedAt,
       trigger: runMeta.trigger,
+      mode: runMeta.mode || "full",
+      interruptedAtLine:
+        runMeta.status === "interrupted"
+          ? Math.min(
+              total,
+              Math.max(1, runMeta.currentLine || runLines.length + 1),
+            )
+          : 0,
+      nextLineIndex: Math.min(total, runLines.length),
       expectedLines: runMeta.expectedLines || total,
       completedLines: runLines.length,
       passCount,
@@ -399,13 +634,32 @@ export function summarizeNmtDiagnosticRun(
           "at " +
           runMeta.startedAt +
           " on this device, after the model installation."
-        : "Diagnostic run started at " +
-          runMeta.startedAt +
-          " but did not complete all " +
-          total +
-          " lines" +
-          (runMeta.error ? " (" + runMeta.error + ")" : "") +
-          "; only the lines below belong to it.",
+        : runMeta.status === "interrupted"
+          ? "Diagnostic interrupted at line " +
+            Math.min(
+              total,
+              Math.max(1, runMeta.currentLine || runLines.length + 1),
+            ) +
+            " of " +
+            total +
+            " — the tab most likely crashed (memory limit) during " +
+            "that line. The lines below are the partial results " +
+            "recorded before the crash; resume line by line in " +
+            "light mode."
+          : runMeta.status === "paused"
+            ? "Light diagnostic in progress: " +
+              runLines.length +
+              " of " +
+              total +
+              " lines done, one at a time. Run the next line to " +
+              "continue this same run."
+            : "Diagnostic run started at " +
+              runMeta.startedAt +
+              " but did not complete all " +
+              total +
+              " lines" +
+              (runMeta.error ? " (" + runMeta.error + ")" : "") +
+              "; only the lines below belong to it.",
       lines: runLines,
     },
     historyTrace,
@@ -445,7 +699,7 @@ export function buildNmtDiagnosticReport(
     runMeta,
   );
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     generatedAt: new Date().toISOString(),
     questions: {
       runtimeToggleEnabled: state.runtimeEnabled,

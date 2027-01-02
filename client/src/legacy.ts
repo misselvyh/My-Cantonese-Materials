@@ -27,8 +27,8 @@ import {
 } from "./lyrics-module";
 import { CHANGELOG, groupChangelogByDate } from "./changelog";
 import ToJyutping from "to-jyutping";
-import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
-import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun } from "./nmt-diagnostics";
+import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, stopNmtWorker, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
+import { NMT_EXCERPT_LINES, classifyNmtSkipReason, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun, updateNmtDiagnosticRunProgress, pauseNmtDiagnosticRun, detectInterruptedNmtDiagnosticRun, markNmtDiagnosticInterrupted, assessNmtDiagnosticRisk, beginNmtHeavyOp, loadNmtHeavyOp, clearNmtHeavyOp, detectInterruptedNmtHeavyOp } from "./nmt-diagnostics";
 import { NMT_VALIDATION_CASES, buildNmtValidationReport, evaluateValidationCase, probeWebGpu } from "./nmt-validation";
 
 export interface LearnerSnapshot {
@@ -2003,6 +2003,15 @@ Object.assign(I18N.en, {
   nmtDiagHistoryNote: "Older lines, including any recorded before the model was installed. Shown for context only.",
   nmtDiagAutoAfterInstall: "Model installed — running the 5-line diagnostic now…",
   nmtDiagEnableToggle: "Model installed. Enable the NMT runtime toggle, save, then run the diagnostic to validate it.",
+  nmtDiagMobileWarning: "Phone / constrained memory: the 1.4 GB model can crash the tab. Prefer the light diagnostic (one line at a time, session freed between lines). Dictionaries are released before loading, generation is bounded, and without a real WebGPU adapter the model is not loaded into WASM memory.",
+  nmtDiagLightTitle: "Light diagnostic — one line at a time (resumable)",
+  nmtDiagLineBtn: "Line {n}",
+  nmtDiagLineDone: "Line {n} ✓",
+  nmtDiagConfirmFull: "Run all 5 anyway?",
+  nmtDiagInterrupted: "Diagnostic interrupted at line {n}/5 — the tab most likely crashed (memory limit). Partial results below; resume line by line with the light diagnostic. The interruption was written to the admin error logs.",
+  nmtDiagPaused: "Light diagnostic paused: {n}/5 lines done. Run the next line to continue this same run.",
+  nmtDiagBreadcrumbFailed: "The server did not confirm the crash-trace event, so the model was not loaded (a crash would leave no trace). Check the connection and retry.",
+  nmtDiagAutoLight: "Model installed. On this phone, run the light diagnostic line by line below instead of all 5 at once.",
   adminSub: "",
 });
 Object.assign(I18N.fr, {
@@ -2048,6 +2057,15 @@ Object.assign(I18N.fr, {
   nmtDiagHistoryNote: "Lignes plus anciennes, y compris celles enregistrées avant l'installation du modèle. Contexte seulement.",
   nmtDiagAutoAfterInstall: "Modèle installé — lancement du diagnostic sur les 5 lignes…",
   nmtDiagEnableToggle: "Modèle installé. Active le toggle runtime NMT, enregistre, puis lance le diagnostic pour le valider.",
+  nmtDiagMobileWarning: "Téléphone / mémoire contrainte : le modèle de 1,4 Go peut faire crasher l'onglet. Préfère le diagnostic allégé (une ligne à la fois, session libérée entre les lignes). Les dictionnaires sont libérés avant le chargement, la génération est bornée, et sans adaptateur WebGPU réel le modèle n'est pas chargé en mémoire WASM.",
+  nmtDiagLightTitle: "Diagnostic allégé — une ligne à la fois (reprenable)",
+  nmtDiagLineBtn: "Ligne {n}",
+  nmtDiagLineDone: "Ligne {n} ✓",
+  nmtDiagConfirmFull: "Lancer les 5 quand même ?",
+  nmtDiagInterrupted: "Diagnostic interrompu à la ligne {n}/5 — l'onglet a très probablement crashé (mémoire insuffisante). Résultats partiels ci-dessous ; reprends ligne par ligne avec le diagnostic allégé. L'interruption a été écrite dans les logs d'erreurs admin.",
+  nmtDiagPaused: "Diagnostic allégé en pause : {n}/5 lignes faites. Lance la ligne suivante pour continuer ce même run.",
+  nmtDiagBreadcrumbFailed: "Le serveur n'a pas confirmé l'événement de trace, donc le modèle n'a pas été chargé (un crash ne laisserait aucune trace). Vérifie la connexion et réessaie.",
+  nmtDiagAutoLight: "Modèle installé. Sur ce téléphone, lance le diagnostic allégé ligne par ligne ci-dessous plutôt que les 5 d'un coup.",
   adminSub: "",
 });
 Object.assign(I18N.zh, {
@@ -2093,6 +2111,15 @@ Object.assign(I18N.zh, {
   nmtDiagHistoryNote: "較舊嘅行，包括模型安裝之前記錄嘅。只作參考。",
   nmtDiagAutoAfterInstall: "模型已安裝——而家運行 5 行診斷…",
   nmtDiagEnableToggle: "模型已安裝。開啟 NMT runtime 開關、儲存，然後運行診斷驗證。",
+  nmtDiagMobileWarning: "手機／記憶體受限：1.4 GB 模型可能令分頁崩潰。建議用輕量診斷（逐行運行，行與行之間釋放 session）。載入前會釋放字典，生成有上限；如果冇真正嘅 WebGPU adapter，模型唔會載入 WASM 記憶體。",
+  nmtDiagLightTitle: "輕量診斷——逐行運行（可以續跑）",
+  nmtDiagLineBtn: "第 {n} 行",
+  nmtDiagLineDone: "第 {n} 行 ✓",
+  nmtDiagConfirmFull: "照樣一次過跑晒 5 行？",
+  nmtDiagInterrupted: "診斷喺第 {n}/5 行中斷——分頁好可能因為記憶體不足而崩潰。下面係部分結果；用輕量診斷逐行續跑。中斷已寫入管理員錯誤日誌。",
+  nmtDiagPaused: "輕量診斷暫停：已完成 {n}/5 行。運行下一行即可繼續同一個 run。",
+  nmtDiagBreadcrumbFailed: "伺服器未確認崩潰追蹤事件，所以模型未載入（崩潰會冇任何記錄）。請檢查網絡再試。",
+  nmtDiagAutoLight: "模型已安裝。喺呢部手機，請用下面嘅輕量診斷逐行運行，唔好一次過跑晒 5 行。",
   adminSub: "",
 });
 
@@ -7481,7 +7508,7 @@ function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta){
     });
   }catch(e){ /* trace never blocks translation */ }
 }
-async function translateLyricsLineAsync(line,target,runMeta){
+async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
   var sync=translateLyricsLine(line,target);
   if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE"){
     recordLineTrace(line,target,sync,
@@ -7495,7 +7522,9 @@ async function translateLyricsLineAsync(line,target,runMeta){
   }
   var attempt=await translateWithNmt(line,target,{
     timeoutMs:moduleSettings.nmt.timeoutMs,
-    confidenceThreshold:moduleSettings.nmt.confidenceThreshold});
+    confidenceThreshold:moduleSettings.nmt.confidenceThreshold,
+    maxNewTokens:(nmtOpts&&nmtOpts.maxNewTokens)||0,
+    requireWebGpu:!!(nmtOpts&&nmtOpts.requireWebGpu)});
   if(!attempt||!attempt.result){
     var err=(attempt&&attempt.error)||"not_installed";
     var fullErr=err+((attempt&&attempt.stack)?"\n"+attempt.stack:"");
@@ -14148,6 +14177,11 @@ function packagesAdminHTML(){
     +'<p class="sub">'+esc(t("nmtDiagSub"))+"</p>"
     +'<div id="nmt-diag-state" role="status"><p class="sub">'
     +esc(t("nmtDiagChecking"))+"</p></div>"
+    +(nmtDiagRisk().recommendLight
+      ?'<p class="sub" role="alert">⚠ '
+        +esc(t("nmtDiagMobileWarning"))+"</p>":"")
+    +'<h4 class="admin-sec">'+esc(t("nmtDiagLightTitle"))+"</h4>"
+    +'<div class="form-actions" id="nmt-diag-light"></div>'
     +'<div class="form-actions">'
     +'<button type="button" class="btn primary" id="nmt-diag-run"'
     +(adminState.nmtDiagRunning?" disabled":"")+">"
@@ -14413,6 +14447,14 @@ function nmtDiagTraceHTML(state){
     effectiveState,trace,loadNmtDiagnosticRun());
   var run=summary.currentRun;
   var html='<h4 class="admin-sec">'+esc(t("nmtDiagCurrentRun"))+"</h4>";
+  if(run.status==="interrupted")
+    html+='<p class="sub" role="alert">⚠ '
+      +esc(t("nmtDiagInterrupted",
+        {n:String(run.interruptedAtLine||run.completedLines+1)}))
+      +"</p>";
+  else if(run.status==="paused")
+    html+='<p class="sub" role="status">'
+      +esc(t("nmtDiagPaused",{n:String(run.completedLines)}))+"</p>";
   if(run.ran){
     html+='<p class="sub" role="status">'
       +esc(t("nmtDiagRunSummary",{
@@ -14436,7 +14478,138 @@ function nmtDiagTraceHTML(state){
     html+=nmtDiagLinesTableHTML(summary.historyTrace.slice(-20));
   return html;
 }
+/* ---- Crash breadcrumbs + memory guardrails (2027-01-02) ----
+   Lam's S23 Ultra tab died ("Aw, Snap") during the diagnostic
+   and left NO trace: a report sent after the fact never leaves
+   a dead process. So every heavy step now writes its breadcrumb
+   to the server error log (source NMT, level info) BEFORE the
+   work and waits for the acknowledgement before the model
+   loads; a started/line event without its finished counterpart
+   is a detectable crash. On the next load, a run still marked
+   "running" (or a download marker never cleared) is logged
+   once as interrupted and shown in Admin → Packages with its
+   partial results, resumable line by line. */
+var nmtDiagLiveRunId=null;
+var nmtHeavyLiveId=null;
+var nmtInterruptedChecked=false;
+function nmtDiagRisk(webgpuAdapter){
+  var nav=window.navigator||{};
+  return assessNmtDiagnosticRisk({
+    userAgent:nav.userAgent||"",
+    deviceMemoryGb:typeof nav.deviceMemory==="number"
+      ?nav.deviceMemory:null,
+    hardwareConcurrency:nav.hardwareConcurrency||null,
+    coarsePointer:!!(window.matchMedia
+      &&window.matchMedia("(pointer: coarse)").matches),
+    webgpuAdapter:webgpuAdapter===undefined
+      ?(webGpuAvailable()?null:false):webgpuAdapter
+  });
+}
+/* Server breadcrumb. For STARTED / LINE_STARTED events the
+   acknowledgement is REQUIRED before any model loading: the
+   request is retried, and if the server never confirms, the
+   caller aborts with a clear message instead of loading the
+   model untraced (a crash would again leave no trace — Lam,
+   2027-01-02). FINISHED/PAUSED events are best-effort: the
+   heavy work is already done. Bypasses the client-error caps
+   in reportClientErrorLog on purpose: these events must land. */
+async function nmtBreadcrumb(code,message,detail,required){
+  var attempts=required?3:1;
+  for(var attempt=0;attempt<attempts;attempt++){
+    try{
+      var res=await Promise.race([
+        services.reportClientError({source:"nmt",level:"info",
+          message:String(message).slice(0,500),code:code,page:"admin",
+          detail:String(detail||"").slice(0,1500)}),
+        new Promise(function(resolve,reject){
+          setTimeout(function(){
+            reject(new Error("breadcrumb timeout"));
+          },10000);
+        })
+      ]);
+      if(res&&res.accepted===false) throw new Error("not accepted");
+      return true;
+    }catch(e){
+      if(attempt<attempts-1)
+        await new Promise(function(r){ setTimeout(r,1500); });
+    }
+  }
+  return false;
+}
+function checkInterruptedNmtOps(){
+  if(nmtInterruptedChecked) return;
+  nmtInterruptedChecked=true;
+  var meta=loadNmtDiagnosticRun();
+  var det=detectInterruptedNmtDiagnosticRun(meta,nmtDiagLiveRunId);
+  if(det.interrupted&&meta&&!meta.interruptionLogged){
+    markNmtDiagnosticInterrupted(meta);
+    adminState.nmtDiagInterruptedLine=det.atLine;
+    /* Fire-and-forget is safe HERE: no model is loading, and
+       the started/line breadcrumbs are already on the server. */
+    services.reportClientError({source:"nmt",level:"error",
+      message:"NMT diagnostic interrupted at line "+det.atLine
+        +" of "+(meta.expectedLines||5)
+        +" — probable tab crash (memory limit), run "+meta.runId,
+      code:"NMT_DIAGNOSTIC_INTERRUPTED",page:"admin",
+      detail:"run_id="+meta.runId+" mode="+(meta.mode||"full")
+        +" completed="+meta.completedLines
+        +" started_at="+meta.startedAt}).catch(function(){});
+  }
+  var marker=loadNmtHeavyOp();
+  if(detectInterruptedNmtHeavyOp(marker,nmtHeavyLiveId)&&marker){
+    clearNmtHeavyOp();
+    services.reportClientError({source:"nmt",level:"error",
+      message:"NMT "+marker.kind+" interrupted — probable tab "
+        +"crash (memory limit), op "+marker.id,
+      code:"NMT_"+String(marker.kind).toUpperCase()+"_INTERRUPTED",
+      page:"admin",
+      detail:"op_id="+marker.id+" detail="+marker.detail
+        +" started_at="+marker.startedAt}).catch(function(){});
+  }
+}
+/* Free what can be freed before the 1.4 GB session loads:
+   CC-CEDICT index + gloss cache (the module-level index too),
+   course offline dict and jyutping dict. They rebuild lazily;
+   the caller reloads CC-CEDICT after the worker is terminated
+   if it had been loaded. Returns whether CC-CEDICT was loaded. */
+async function releaseDictsForNmt(){
+  var wasLoaded=!!cedictDict;
+  cedictDict=null; cedictLoading=null; cedictCache={};
+  offlineDict=null; offlineDictKey="";
+  jyutDict=null; jyutDictKey="";
+  try{
+    var mod=await import("./offline-dict");
+    if(mod.releaseCedictIndex) mod.releaseCedictIndex();
+  }catch(e){}
+  return wasLoaded;
+}
+function nmtDiagLightButtonsHTML(){
+  var meta=loadNmtDiagnosticRun();
+  var trace=loadNmtTrace();
+  var done=0;
+  if(meta&&(meta.status==="paused"||meta.status==="interrupted"
+      ||meta.status==="running"))
+    done=trace.filter(function(l){ return l.run_id===meta.runId; }).length;
+  var html="";
+  for(var i=0;i<NMT_EXCERPT_LINES.length;i++){
+    var isDone=i<done, isNext=i===done;
+    html+='<button type="button" class="btn light" '
+      +'data-nmt-diag-line="'+i+'"'
+      +((isNext&&!adminState.nmtDiagRunning)?"":" disabled")+">"
+      +esc(t(isDone?"nmtDiagLineDone":"nmtDiagLineBtn",
+        {n:String(i+1)}))+"</button>";
+  }
+  return html;
+}
+function paintNmtDiagLightButtons(){
+  var box=$("nmt-diag-light");
+  if(box) box.innerHTML=nmtDiagLightButtonsHTML();
+}
+/* On every page load: a diagnostic/download left unfinished by
+   a crashed tab is logged once, even if Admin is never opened. */
+setTimeout(checkInterruptedNmtOps,0);
 async function refreshNmtDiagnostic(){
+  checkInterruptedNmtOps();
   var box=$("nmt-diag-state");
   if(!box) return null;
   var statuses=await nmtModelStatuses({fresh:true});
@@ -14462,34 +14635,101 @@ async function refreshNmtDiagnostic(){
   };
   adminState.nmtDiagState=state;
   box.innerHTML=nmtDiagStateHTML(state);
+  paintNmtDiagLightButtons();
   var traceBox=$("nmt-diag-trace");
   if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML(state);
   return state;
 }
-/* The diagnostic button REPLAYS the 5 excerpt lines now, at
-   click time, through the real pipeline — it never merely
-   re-exports history. Each line is tagged with this run's id
-   and start timestamp; the run metadata is written before the
-   first line and closed after the last, so the UI and the
-   JSON can always separate this run from older history. */
-async function runNmtExcerptDiagnostic(trigger){
+/* The diagnostic REPLAYS excerpt lines now, at click time,
+   through the real pipeline — it never merely re-exports
+   history. Full mode: all 5 lines strictly in sequence.
+   Light mode (mobile guardrail): ONE line per click, same run
+   id resumed across clicks/reloads, worker terminated after
+   the line so the 1.4 GB session is freed between lines.
+   Before every line: progress persisted locally AND a server
+   breadcrumb awaited, so a crash leaves both traces. Memory:
+   dictionaries released before loading, generation bounded to
+   96 tokens, WebGPU required on constrained devices (no WASM
+   heap load), worker terminated at the end of the run. */
+async function runNmtExcerptDiagnostic(trigger,opts){
   if(adminState.nmtDiagRunning) return null;
+  opts=opts||{};
+  var light=!!opts.light;
   adminState.nmtDiagRunning=true;
   var btn=$("nmt-diag-run"), statusEl=$("nmt-diag-status");
   if(btn){ btn.disabled=true; btn.textContent=t("nmtDiagRunning"); }
-  var runMeta=beginNmtDiagnosticRun(trigger||"button");
-  var completed=0,error="";
+  paintNmtDiagLightButtons();
+  var runMeta=null, completed=0, error="", cedictWasLoaded=false;
+  var breadcrumbFailed=false;
+  var startIndex=0, endIndex=NMT_EXCERPT_LINES.length;
   try{
-    await ensureOfflineDicts();
-    for(var i=0;i<NMT_EXCERPT_LINES.length;i++){
+    var probe=await probeWebGpu();
+    var risk=nmtDiagRisk(!!probe.adapter);
+    if(light){
+      var existing=loadNmtDiagnosticRun();
+      var doneLines=existing
+        ?loadNmtTrace().filter(function(l){
+            return l.run_id===existing.runId; }).length:0;
+      if(existing&&(existing.status==="paused"
+          ||existing.status==="interrupted")
+          &&doneLines<NMT_EXCERPT_LINES.length){
+        /* Resume the same run (partial results kept). */
+        runMeta=updateNmtDiagnosticRunProgress(existing,
+          {status:"running",mode:"light",completedLines:doneLines,
+           interruptionLogged:false});
+        startIndex=doneLines;
+      }else{
+        runMeta=beginNmtDiagnosticRun(trigger||"light",undefined,
+          undefined,{mode:"light"});
+        startIndex=0;
+      }
+      endIndex=startIndex+1;
+      completed=startIndex;
+    }else{
+      runMeta=beginNmtDiagnosticRun(trigger||"button");
+    }
+    nmtDiagLiveRunId=runMeta.runId;
+    var startedAck=await nmtBreadcrumb(
+      light&&startIndex>0
+        ?"NMT_DIAGNOSTIC_RESUMED":"NMT_DIAGNOSTIC_STARTED",
+      "NMT diagnostic "+(light&&startIndex>0?"resumed":"started")
+        +" ("+(light?"light":"full")+") run "+runMeta.runId,
+      "mode="+(light?"light":"full")
+        +" from_line="+(startIndex+1)
+        +" mobile="+risk.mobile+" constrained="+risk.constrained
+        +" reasons="+risk.reasons.join(",")
+        +" webgpu_adapter="+!!probe.adapter
+        +" trigger="+(trigger||"button"),true);
+    if(!startedAck){
+      breadcrumbFailed=true;
+      throw new Error(t("nmtDiagBreadcrumbFailed"));
+    }
+    cedictWasLoaded=await releaseDictsForNmt();
+    for(var i=startIndex;i<endIndex;i++){
       var line=NMT_EXCERPT_LINES[i];
+      runMeta=updateNmtDiagnosticRunProgress(runMeta,
+        {currentLine:i+1,completedLines:completed});
+      var lineAck=await nmtBreadcrumb("NMT_DIAGNOSTIC_LINE_STARTED",
+        "NMT diagnostic line "+(i+1)+"/"+NMT_EXCERPT_LINES.length
+          +" in progress, run "+runMeta.runId,
+        "run_id="+runMeta.runId+" line="+(i+1),true);
+      if(!lineAck){
+        breadcrumbFailed=true;
+        throw new Error(t("nmtDiagBreadcrumbFailed"));
+      }
       if(statusEl) statusEl.textContent=
-        t("nmtDiagRunning")+" "+line.source;
-      await translateLyricsLineAsync(line.source,line.target,runMeta);
+        t("nmtDiagRunning")+" "+(i+1)+"/"
+        +NMT_EXCERPT_LINES.length+" "+line.source;
+      await translateLyricsLineAsync(line.source,line.target,runMeta,{
+        maxNewTokens:96,
+        requireWebGpu:risk.constrained});
       completed++;
+      runMeta=updateNmtDiagnosticRunProgress(runMeta,
+        {currentLine:0,completedLines:completed});
       var traceBox=$("nmt-diag-trace");
       if(traceBox&&adminState.nmtDiagState)
         traceBox.innerHTML=nmtDiagTraceHTML(adminState.nmtDiagState);
+      paintNmtDiagLightButtons();
     }
     adminState.nmtDiagStatus="";
     if(statusEl) statusEl.textContent="";
@@ -14498,10 +14738,35 @@ async function runNmtExcerptDiagnostic(trigger){
     adminState.nmtDiagStatus=error;
     if(statusEl) statusEl.textContent=error;
   }finally{
-    finishNmtDiagnosticRun(runMeta,completed,error);
+    /* Free the session (and its 1.4 GB) as soon as the run or
+       the single light line is done — never keep it resident
+       while browsing on a phone. */
+    try{ stopNmtWorker(); }catch(e){}
+    if(runMeta){
+      if((!error||breadcrumbFailed)
+          &&completed<NMT_EXCERPT_LINES.length
+          &&(light||breadcrumbFailed)){
+        runMeta=pauseNmtDiagnosticRun(runMeta,completed);
+        await nmtBreadcrumb("NMT_DIAGNOSTIC_PAUSED",
+          "NMT diagnostic paused after line "+completed
+            +" (light mode), run "+runMeta.runId,
+          "run_id="+runMeta.runId+" completed="+completed);
+      }else{
+        finishNmtDiagnosticRun(runMeta,completed,error);
+        await nmtBreadcrumb(
+          error?"NMT_DIAGNOSTIC_FAILED":"NMT_DIAGNOSTIC_FINISHED",
+          "NMT diagnostic "+(error?"failed":"finished")
+            +" ("+completed+"/"+NMT_EXCERPT_LINES.length
+            +" lines), run "+runMeta.runId,
+          "run_id="+runMeta.runId+" completed="+completed
+            +(error?" error="+error.slice(0,300):""));
+      }
+    }
+    nmtDiagLiveRunId=null;
     adminState.nmtDiagRunning=false;
     if(btn){ btn.disabled=false; btn.textContent=t("nmtDiagRunExcerpt"); }
     await refreshNmtDiagnostic();
+    if(cedictWasLoaded) ensureOfflineDicts();
   }
   return runMeta;
 }
@@ -14634,7 +14899,32 @@ function bindPackagesAdmin(){
   var diagRun=$("nmt-diag-run");
   if(diagRun) diagRun.addEventListener("click",function(){
     collectPackageDraft();
+    /* Constrained device: first click arms, second confirms —
+       the light line-by-line diagnostic is the recommended
+       path; desktop runs immediately as before. */
+    if(nmtDiagRisk().recommendLight&&!diagRun.dataset.confirming){
+      diagRun.dataset.confirming="1";
+      diagRun.textContent=t("nmtDiagConfirmFull");
+      var st=$("nmt-diag-status");
+      if(st) st.textContent=t("nmtDiagMobileWarning");
+      setTimeout(function(){
+        if(diagRun.isConnected&&!adminState.nmtDiagRunning){
+          diagRun.dataset.confirming="";
+          diagRun.textContent=t("nmtDiagRunExcerpt");
+        }
+      },6000);
+      return;
+    }
+    diagRun.dataset.confirming="";
     runNmtExcerptDiagnostic();
+  });
+  var diagLight=$("nmt-diag-light");
+  if(diagLight) diagLight.addEventListener("click",function(ev){
+    var b=ev.target&&ev.target.closest
+      ?ev.target.closest("[data-nmt-diag-line]"):null;
+    if(!b||b.disabled) return;
+    collectPackageDraft();
+    runNmtExcerptDiagnostic("light",{light:true});
   });
   var diagDl=$("nmt-diag-download");
   if(diagDl) diagDl.addEventListener("click",async function(){
@@ -14645,7 +14935,11 @@ function bindPackagesAdmin(){
     collectPackageDraft();
     var state=await refreshNmtDiagnostic();
     if(!state) return;
-    if(nmtDiagnosticNeedsRun(state,loadNmtTrace(),loadNmtDiagnosticRun())){
+    if(nmtDiagnosticNeedsRun(state,loadNmtTrace(),loadNmtDiagnosticRun())
+        &&!nmtDiagRisk().recommendLight){
+      /* Desktop only: on a phone, exporting must never trigger
+         the full 5-line run that crashed the tab — the report
+         honestly states not_run / interrupted instead. */
       diagDl.disabled=true;
       try{ await runNmtExcerptDiagnostic("download"); }
       finally{ diagDl.disabled=false; }
@@ -14684,11 +14978,24 @@ function bindPackagesAdmin(){
     setTimeout(function(){ URL.revokeObjectURL(url); },4000);
   });
   document.querySelectorAll("[data-nmt-download]").forEach(function(btn){
-    btn.addEventListener("click",function(){
+    btn.addEventListener("click",async function(){
       collectPackageDraft();
       var model=nmtModels()
         .filter(function(m){ return m.id===btn.dataset.nmtDownload; })[0];
       if(!model||!model.repo) return;
+      /* Crash breadcrumb + local marker BEFORE the 1.4 GB
+         download: a tab that dies mid-download is logged as
+         interrupted on the next load, never silently lost. */
+      var heavyMarker=beginNmtHeavyOp("download",model.id);
+      nmtHeavyLiveId=heavyMarker.id;
+      var downloadAck=await nmtBreadcrumb("NMT_DOWNLOAD_STARTED",
+        "NMT model download started, op "+heavyMarker.id,
+        "op_id="+heavyMarker.id+" model="+model.id,true);
+      if(!downloadAck){
+        clearNmtHeavyOp(); nmtHeavyLiveId=null;
+        adminError(new Error(t("nmtDiagBreadcrumbFailed")));
+        return;
+      }
       var card=document.querySelector('[data-nmt-model="'+model.id+'"]');
       var progress=card?card.querySelector("[data-nmt-progress]"):null;
       var stateEl=card?card.querySelector("[data-nmt-state]"):null;
@@ -14707,6 +15014,13 @@ function bindPackagesAdmin(){
               +(detail.attempt>1?" · retry "+detail.attempt:"")
             :"");
       }).then(async function(status){
+        clearNmtHeavyOp(); nmtHeavyLiveId=null;
+        await nmtBreadcrumb(
+          status.state==="error"
+            ?"NMT_DOWNLOAD_FAILED":"NMT_DOWNLOAD_FINISHED",
+          "NMT model download "+status.state
+            +", op "+heavyMarker.id,
+          "op_id="+heavyMarker.id+" state="+status.state);
         btn.disabled=false;
         if(progress) progress.hidden=true;
         refreshNmtModelCards();
@@ -14724,7 +15038,11 @@ function bindPackagesAdmin(){
            instead of recording runtime_disabled lines. */
         else if(status.state==="installed"&&model.id==="hyMt"){
           var statusEl2=$("nmt-diag-status");
-          if(moduleSettings.nmt.enabled){
+          if(moduleSettings.nmt.enabled
+              &&nmtDiagRisk().recommendLight){
+            if(statusEl2) statusEl2.textContent=t("nmtDiagAutoLight");
+            adminState.nmtDiagStatus=t("nmtDiagAutoLight");
+          }else if(moduleSettings.nmt.enabled){
             if(statusEl2) statusEl2.textContent=t("nmtDiagAutoAfterInstall");
             await runNmtExcerptDiagnostic("after_install");
           }else if(statusEl2){
@@ -14732,7 +15050,12 @@ function bindPackagesAdmin(){
             statusEl2.textContent=adminState.nmtDiagStatus;
           }
         }
-      }).catch(function(e){
+      }).catch(async function(e){
+        clearNmtHeavyOp(); nmtHeavyLiveId=null;
+        await nmtBreadcrumb("NMT_DOWNLOAD_FAILED",
+          "NMT model download failed, op "+heavyMarker.id,
+          "op_id="+heavyMarker.id
+            +" error="+String((e&&e.message)||e).slice(0,300));
         btn.disabled=false;
         if(progress) progress.hidden=true;
         reportClientErrorLog("nmt","error",
