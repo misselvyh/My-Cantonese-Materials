@@ -405,3 +405,45 @@ describe("fallback when NMT is unavailable: Lam's 5 excerpt lines (2027-01-02)",
     }
   });
 });
+
+/* Lam, 2027-01-02: the exact 5 excerpt lines must never surface
+ * the old word-by-word output in any path (lyrics, tool,
+ * diagnostic fallback). */
+describe("excerpt lines: fluent pipeline output, no residue", () => {
+  const cases: [string, string][] = [
+    ["銀幕上那對伴侶 幾經給愛情愚弄",
+     "On the screen that couple time and again fooled by love."],
+    ["橋段俗套我都竟有眼淚暗湧 幼嫩如小童",
+     "Cliché scene I too yet have tears well up young and tender like child."],
+    ["成熟像我已是觀眾 替那一雙主角無緣而肉痛",
+     "Mature as I now am a spectator for those two protagonists not meant to be together, and it hurts."],
+    ["告別再重逢 只有後悔沒有作用",
+     "Say goodbye then meet again only regret does no good."],
+    ["何時 熱血的初戀已凍 活躍的花火也凍",
+     "When passionate first love already frozen lively sparks frozen too."],
+  ];
+  for (const [line, expected] of cases) {
+    test(line, () => {
+      const res = tr(line);
+      expect(res.translation).toBe(expected);
+      expect(["PHRASE_TABLE", "IMPROVED_RULES"]).toContain(res.path);
+      for (const banned of ["pair couple", "also / all",
+          "there is no / have not", "meat ache", "warm-blooded",
+          "go through numerous", " / "]) {
+        expect(res.translation).not.toContain(banned);
+      }
+    });
+  }
+
+  test("tool and lyrics use the unified pipeline, not word-by-word", async () => {
+    const { readFileSync } = await import("node:fs");
+    const legacy = readFileSync(
+      new URL("./legacy.ts", import.meta.url), "utf8");
+    // Tool typing path goes through translateLyricsLine.
+    expect(legacy).toContain("var res=translateLyricsLine(text,trLang.value)");
+    expect(legacy).toContain("translateLyricsLineAsync(text,trLang.value,null,{");
+    // Display reannotation uses freshness rank + residue.
+    expect(legacy).toContain("hasDictionaryResidue(l.translation||\"\")");
+    expect(legacy).toContain("generatedLineReplacesStored(l,off)");
+  });
+});

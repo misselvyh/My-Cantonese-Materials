@@ -146,7 +146,7 @@ describe("error log capture and access (source guards)", () => {
     }
     // Client reports cannot spoof server/auth/email sources.
     expect(actions).toContain(
-      'source: z.enum(["client", "playlist", "nmt"])',
+      'source: z.enum(["client", "playlist", "nmt", "lyrics"])',
     );
     expect(actions).toContain("ERROR_LOG_CLIENT_MAX_PER_MINUTE");
     // Read / clear go through the admin gate, server-side.

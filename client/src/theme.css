@@ -1944,7 +1944,7 @@ html[data-theme="light"] .game-illus img{filter:none}
 .tw-gloss{display:block;color:var(--muted);font-weight:600;font-size:calc(13.5px * var(--font-scale,1));margin-top:1px;
   overflow-wrap:anywhere}
 .teacher-word .markbtn,.teacher-word .speak{width:38px;height:38px}
-.teacher-p{margin:0;font-size:calc(14.5px * var(--font-scale,1));line-height:1.5;overflow-wrap:anywhere}
+.teacher-p{margin:0;font-size:calc(14.5px * var(--font-scale,1));line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
 
 /* Vocabulary filters: six selects now (CEFR, book, volume, category,
    theme, sort) — three per row on desktop, two on phones. */
@@ -2530,7 +2530,7 @@ body.lyrics-modal-open{overflow:hidden}
 .lyrics-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 a.lyrics-bing-btn{text-decoration:none}
 .lyrics-toggles{gap:8px}
-.lyrics-tnote{margin:4px 0 0;font-size:calc(13.5px * var(--font-scale,1));color:var(--muted);overflow-wrap:anywhere}
+.lyrics-tnote{white-space:pre-wrap;margin:4px 0 0;font-size:calc(13.5px * var(--font-scale,1));color:var(--muted);overflow-wrap:anywhere}
 .lyrics-admin-box{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
 .lyrics-admin-box h3{margin:0 0 6px}
 #admin-lyrics-search{width:100%;box-sizing:border-box;margin:6px 0 12px}
@@ -2831,6 +2831,9 @@ button.badges-next{cursor:pointer;min-height:56px}
   display:grid;gap:5px;font-weight:650;min-width:0}
 .lyrics-editor textarea,.lyrics-editor input,.lyrics-editor select{width:100%;box-sizing:border-box}
 .lyrics-editor-lang{display:inline-flex;gap:6px;flex-wrap:wrap}
+.lyrics-regen-progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lyrics-regen-progress progress{flex:1 1 140px;height:14px;accent-color:var(--accent)}
+.lyrics-regen-progress .sub{flex:1 1 160px}
 .lyrics-editor-rows{display:grid;gap:12px}
 .lyrics-editor-line{border:1.5px solid var(--line);border-radius:16px;
   background:var(--card);padding:12px 14px 14px;margin:0;display:grid;gap:10px;min-width:0}
@@ -3093,7 +3096,7 @@ html[data-theme="masculine-light"] .duel-row{border-radius:14px}
 .study-card-body{display:flex;flex-direction:column;gap:8px;width:100%}
 .study-card .tags{display:flex;flex-wrap:wrap;gap:6px}
 .study-title{margin:0;font-size:calc(17px * var(--font-scale,1));line-height:1.35}
-.study-text{margin:0;line-height:1.65;color:var(--ink)}
+.study-text{margin:0;line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .study-source{margin:0;color:var(--muted);font-size:calc(13.5px * var(--font-scale,1));font-weight:700}
 .study-open{align-self:flex-start;margin-top:auto;min-height:44px}
 .role-select{display:inline-flex;align-items:center;gap:6px;font-weight:700;
@@ -3485,3 +3488,6 @@ html[data-theme="masculine"],html[data-theme="masculine-light"]{
   .logs-filters select{width:100%}
   .logs-row{flex-wrap:wrap}
 }
+
+.lyrics-chars,.lyrics-jyut,.lyrics-tr{white-space:pre-wrap;overflow-wrap:anywhere}
+.tnote{white-space:pre-wrap;overflow-wrap:anywhere}

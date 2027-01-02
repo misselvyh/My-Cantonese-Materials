@@ -107,3 +107,31 @@ describe("onnxruntime-web 1.31.1 WebGPU backend assets", () => {
     expect(worker).not.toContain("msg.mjsUrl");
   });
 });
+
+/* Lam, 2027-01-02: stale bundle after deploy. No service
+ * worker; HTML revalidates, hashed assets immutable, build
+ * version visible in Admin and sent as X-App-Build. */
+describe("cache policy + build version", () => {
+  test("client and Cloudflare worker carry the same build version", async () => {
+    const { APP_BUILD_VERSION } = await import("./build-version");
+    const workerIndex = readFileSync(
+      join(ROOT, "cloudflare", "worker", "index.ts"), "utf8");
+    expect(workerIndex).toContain(
+      `APP_BUILD_VERSION = "${APP_BUILD_VERSION}"`);
+    expect(workerIndex).toContain('"x-app-build"');
+    expect(workerIndex).toContain("no-cache, must-revalidate");
+    expect(workerIndex).toContain(
+      "public, max-age=31536000, immutable");
+  });
+
+  test("_headers: HTML no-cache, assets immutable, no service worker", () => {
+    const headers = readFileSync(
+      join(ROOT, "cloudflare", "public", "_headers"), "utf8");
+    expect(headers).toContain("/index.html\n  Cache-Control: no-cache");
+    expect(headers).toContain(
+      "/assets/*\n  Cache-Control: public, max-age=31536000, immutable");
+    const legacy = readFileSync(
+      join(ROOT, "client", "src", "legacy.ts"), "utf8");
+    expect(legacy).not.toContain("serviceWorker");
+  });
+});

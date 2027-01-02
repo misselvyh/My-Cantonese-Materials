@@ -298,7 +298,7 @@ export function studyNoteMatches(item: StudyNoteItem, query: string): boolean {
   });
 }
 
-export type StudyNoteSort = "lesson" | "cefr-asc" | "cefr-desc" | "title" | "theme";
+export type StudyNoteSort = "lesson" | "order" | "cefr-asc" | "cefr-desc" | "title" | "theme";
 
 const CEFR_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
 

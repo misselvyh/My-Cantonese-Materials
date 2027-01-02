@@ -262,7 +262,7 @@ describe("current run vs history (Lam, 2027-01-02 export)", () => {
     const storage = fakeStorage();
     const meta = beginNmtDiagnosticRun(
       "button", storage, new Date("2027-01-02T00:10:00.000Z"));
-    const paths = ["NMT", "NMT", "TRANSLATION_MEMORY", "NMT", "IMPROVED_RULES"];
+    const paths = ["NMT", "NMT", "NMT", "NMT", "IMPROVED_RULES"];
     const runLines = paths.map((path, i) =>
       line(path, {
         at: `2027-01-02T00:10:0${i}.000Z`,
@@ -470,8 +470,9 @@ describe("crash breadcrumb + memory wiring (source)", () => {
     expect(run).toContain("NMT_DIAGNOSTIC_FINISHED");
     expect(run).toContain("releaseDictsForNmt()");
     expect(run).toContain("stopNmtWorker()");
-    expect(run).toContain("maxNewTokens:96");
-    expect(run).toContain("requireWebGpu:risk.constrained");
+    expect(run).toContain('maxNewTokens:moduleSettings.nmt.backend==="wasm"?64:96');
+    expect(run).toContain("forceNmt:true");
+    expect(run).toContain('moduleSettings.nmt.backend!=="wasm"');
   });
 
   test("worker: sequential load, dropped copies, disposed tensors, WebGPU gate", () => {
@@ -489,7 +490,7 @@ describe("crash breadcrumb + memory wiring (source)", () => {
 
   test("backend failure: logged once, run stops, clear admin message", () => {
     // Exact error written to Admin → Error logs (source NMT).
-    expect(legacy).toContain("NMT_BACKEND_INIT_FAILED");
+    expect(legacy).toContain("NMT_BACKEND_FAILED");
     expect(legacy).toContain('source:"nmt",level:"error"');
     expect(legacy).toContain("NMT backend unavailable: ");
     // Diagnostic stops at the failing line instead of retrying all 5.
@@ -508,5 +509,92 @@ describe("crash breadcrumb + memory wiring (source)", () => {
     expect(nmt).not.toContain("mjsUrl");
     expect(nmt).toContain("ort-wasm-asyncify-0.bin");
     expect(nmt).not.toContain("ort-wasm-jsep");
+  });
+});
+
+/* Lam, 2027-01-02 (MatMulNBits / VK_ERROR_UNKNOWN on the S23):
+ * the diagnostic forces real NMT inference, a failed backend is
+ * marked per device/build instead of reloaded per line, and the
+ * safe WebGPU device avoids the subgroup kernel. */
+describe("MatMulNBits failure + forced diagnostic (2027-01-02)", () => {
+  const legacy = readFileSync(new URL("./legacy.ts", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("./nmt-worker.js", import.meta.url), "utf8");
+
+  test("exact S23 error classifies as backend failure", () => {
+    const err =
+      "failed to call OrtRun(). ERROR_CODE: 6, ERROR_MESSAGE: " +
+      "Non-zero status code returned while running MatMulNBits node " +
+      "'/model/layers.0/mlp/up_proj/MatMul_Quant'. " +
+      "Status Message: Failed to create a WebGPU compute pipeline: " +
+      "CreateComputePipelines failed with VK_ERROR_UNKNOWN";
+    expect(isNmtBackendInitFailure(err)).toBe(true);
+    expect(classifyNmtSkipReason(err)).toBe("backend_unavailable");
+  });
+
+  test("TM / phrase lines no longer count toward the diagnostic criterion", () => {
+    const storage = fakeStorage();
+    const meta = beginNmtDiagnosticRun("button", storage);
+    const paths = ["NMT", "NMT", "TRANSLATION_MEMORY", "PHRASE_TABLE", "NMT"];
+    const runLines = paths.map((path, i) =>
+      line(path, { run_id: meta.runId, run_started_at: meta.startedAt,
+        source: NMT_EXCERPT_LINES[i]?.source }));
+    finishNmtDiagnosticRun(meta, 5, "", storage);
+    const { currentRun } = summarizeNmtDiagnosticRun(
+      installedState(), runLines, loadNmtDiagnosticRun(storage));
+    expect(currentRun.passCount).toBe(3);
+    expect(currentRun.criterion.met).toBe(false);
+  });
+
+  test("backend failure marker: same backend+build only", async () => {
+    const diag = await import("./nmt-diagnostics");
+    const storage = fakeStorage();
+    diag.recordNmtBackendFailure(
+      { backend: "auto", buildVersion: "v1", error: "VK_ERROR_UNKNOWN", runId: "r1" },
+      storage);
+    const marker = diag.loadNmtBackendFailure(storage);
+    expect(marker?.error).toBe("VK_ERROR_UNKNOWN");
+    expect(diag.nmtBackendFailureApplies(marker, "auto", "v1")).toBe(true);
+    expect(diag.nmtBackendFailureApplies(marker, "wasm", "v1")).toBe(false);
+    expect(diag.nmtBackendFailureApplies(marker, "auto", "v2")).toBe(false);
+    diag.clearNmtBackendFailure(storage);
+    expect(diag.loadNmtBackendFailure(storage)).toBeNull();
+  });
+
+  test("diagnostic forces NMT and reuses one light session", () => {
+    const run = legacy.slice(legacy.indexOf("runNmtExcerptDiagnostic"));
+    expect(run).toContain("forceNmt:true");
+    expect(run).toContain("nmtBackendFailureApplies(marker,");
+    expect(run).toContain("keepSession=light&&!error");
+    expect(legacy).toContain('id="nmt-diag-retry-backend"');
+    expect(legacy).toContain('id="nmt-diag-free-session"');
+    expect(legacy).toContain("APP_BUILD_VERSION");
+  });
+
+  test("worker: safe device without subgroups, bounded caches, wasm choice", () => {
+    expect(worker).toContain('"subgroups"');
+    expect(worker).toContain('"subgroup-size-control"');
+    expect(worker).toContain("device: safeDevice.device");
+    expect(worker).toContain('validationMode: "basic"');
+    expect(worker).toContain('storageBufferCacheMode: "disabled"');
+    expect(worker).toContain('executionMode: "sequential"');
+    expect(worker).toContain('graphOptimizationLevel: "basic"');
+    expect(worker).toContain('msg.backend === "wasm"');
+    expect(worker).toContain("crossOriginIsolated");
+  });
+
+  test("backend setting: default auto, saved choice + threshold preserved", () => {
+    expect(normalizeModuleSettings({}).nmt.backend).toBe("auto");
+    const saved = normalizeModuleSettings(
+      { nmt: { backend: "wasm", confidenceThreshold: -1.5 } });
+    expect(saved.nmt.backend).toBe("wasm");
+    expect(saved.nmt.confidenceThreshold).toBe(-1.5);
+    expect(normalizeModuleSettings({ nmt: { backend: "bogus" } }).nmt.backend)
+      .toBe("auto");
+  });
+
+  test("wasm timeouts are bounded and honest", () => {
+    const wasm = nmtTimeouts(10000, false, "wasm");
+    expect(wasm.loadMs).toBe(300000);
+    expect(wasm.totalMs).toBeGreaterThanOrEqual(300000);
   });
 });

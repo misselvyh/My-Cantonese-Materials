@@ -122,6 +122,13 @@ export interface LyricsLabels {
   addVocab: string;
   removeVocab: string;
   annotating: string;
+  /** Regeneration progress: "12/36 lines · translation (EN)". */
+  regenProgress: (done: number, total: number, stage: string) => string;
+  regenStageOffline: string;
+  regenStageTranslation: string;
+  regenCancel: string;
+  regenCancelled: string;
+  regenPartial: (failures: number) => string;
   saved: string;
   savedIncomplete: string;
   deleted: string;
@@ -225,6 +232,71 @@ export function alignEditorLines(
   });
 }
 
+
+/* ---- Stored-translation freshness (Lam, 2027-01-02) ----
+ * The diagnostic showed readable fallbacks while the app still
+ * displayed old word-by-word lines ("pair couple … also / all
+ * … meat ache"): stored annotations written by an older/weaker
+ * pipeline won forever at display and at save (unchanged text
+ * saved verbatim). One rank order now decides everywhere:
+ * MANUAL (edited) > TRANSLATION_MEMORY > NMT > PHRASE_TABLE >
+ * IMPROVED_RULES > LOW_CONFIDENCE > FALLBACK_DICT > no path.
+ * A freshly generated line replaces the stored one when its
+ * rank is higher, or when the stored text still carries
+ * dictionary-alternative residue ("also / all", "there is no /
+ * have not") and the fresh line does not. Manual edits and a
+ * stored NMT line are never downgraded by rules. */
+export function translationPathRank(path: string | undefined): number {
+  switch (path) {
+    case "MANUAL": return 60;
+    case "TRANSLATION_MEMORY": return 50;
+    case "NMT": return 40;
+    case "PHRASE_TABLE": return 30;
+    case "IMPROVED_RULES": return 20;
+    case "LOW_CONFIDENCE": return 10;
+    case "FALLBACK_DICT": return 5;
+    default: return 0;
+  }
+}
+
+export function hasDictionaryResidue(translation: string): boolean {
+  return / \/ /.test(String(translation || ""));
+}
+
+export function generatedLineReplacesStored(
+  stored: LyricsLine,
+  generated: LyricsLine | undefined,
+): boolean {
+  if (!generated || !generated.translation) return false;
+  if (stored.edited || stored.path === "MANUAL") return false;
+  if (!stored.translation) return true;
+  if (generated.translation === stored.translation) return false;
+  const genRank = translationPathRank(generated.path);
+  const storedRank = translationPathRank(stored.path);
+  if (genRank > storedRank) return true;
+  /* Same-rank refresh only for a strictly better source: a
+     fresh exact/phrase line over a stale rules line of the
+     same nominal rank, or any clean line over residue. */
+  if (
+    hasDictionaryResidue(stored.translation) &&
+    !hasDictionaryResidue(generated.translation) &&
+    genRank >= 20
+  )
+    return true;
+  /* Same rank, measurably better coverage: the current
+     pipeline re-annotating a line an older pipeline scored
+     lower (stale improved-rules gibberish, 2027-01-02). */
+  if (
+    genRank === storedRank &&
+    genRank >= 20 &&
+    typeof generated.confidence === "number" &&
+    typeof stored.confidence === "number" &&
+    generated.confidence > stored.confidence + 0.02
+  )
+    return true;
+  return false;
+}
+
 function markEdited(
   annotations: LyricsAnnotations,
   generated: LyricsAnnotations,
@@ -246,7 +318,15 @@ function markEdited(
            generated line without being a manual edit: its real
            path (and model) must survive the save. */
         const protectedLine =
-          !!line.model || line.path === "TRANSLATION_MEMORY";
+          !!line.model || line.path === "TRANSLATION_MEMORY" ||
+          /* A freshly upgraded line (phrase/rules over stale
+             word-by-word) keeps its real path even though the
+             preserved teacher note / jyutping differ from the
+             generated line: that is not a manual edit. */
+          (!!gen && line.translation === (gen.translation || "") &&
+            translationPathRank(line.path) >=
+              translationPathRank(gen.path) &&
+            translationPathRank(line.path) >= 20);
         const edited =
           !!line.edited ||
           (!protectedLine &&
@@ -286,13 +366,14 @@ export function mergeAnnotationsForSave(args: {
   for (const lang of LYRICS_LANGS) {
     const current = args.current[lang];
     if (!textChanged && current && current.lines.length) {
-      /* Stored annotation wins verbatim — EXCEPT a freshly
-       * generated neural-model line: enabling/downloading
-       * HY-MT then saving (or regenerating) must actually
-       * replace the stored rules translation, otherwise the
-       * NMT result computed at save time was silently
-       * discarded whenever the lyrics text had not changed
-       * (Lam, 2027-01-01). Manually edited lines always win. */
+      /* Stored annotation wins — EXCEPT a freshly generated
+       * line of higher rank (NMT, translation memory, phrase
+       * table, improved rules over an old word-by-word line):
+       * enabling/downloading HY-MT then saving must replace
+       * the stored rules translation (Lam, 2027-01-01), and
+       * re-saving must upgrade stale stored lines instead of
+       * preserving old gibberish forever (Lam, 2027-01-02).
+       * Manually edited lines always win. */
       const stored = alignEditorLines(text, current);
       const genLines = args.generated[lang]?.lines ?? [];
       out[lang] = {
@@ -303,10 +384,12 @@ export function mergeAnnotationsForSave(args: {
               : undefined;
           if (
             gen &&
-            !line.edited &&
-            line.path !== "MANUAL" &&
-            (gen.path === "NMT" ||
-              (gen.path === "LOW_CONFIDENCE" && !!gen.model))
+            (generatedLineReplacesStored(line, gen) ||
+              (!line.edited &&
+                line.path !== "MANUAL" &&
+                gen.path === "LOW_CONFIDENCE" &&
+                !!gen.model &&
+                translationPathRank(line.path) < 40))
           ) {
             return {
               ...gen,
@@ -341,6 +424,14 @@ export function mergeAnnotationsForSave(args: {
            translation and the weak result lives only in the
            admin trace (Lam, 2027-01-02). */
         const stored = storedByChars.get(line.chars);
+        /* Regeneration must not lose the teacher's note: a
+           generated line without a note keeps the stored note
+           and region (Lam, 2027-01-02 regen bug). */
+        const withStoredNote =
+          stored && !line.note && stored.note
+            ? { ...line, note: stored.note,
+                noteRegion: line.noteRegion || stored.noteRegion || "" }
+            : line;
         if (
           stored &&
           stored.translation &&
@@ -353,7 +444,7 @@ export function mergeAnnotationsForSave(args: {
         ) {
           return { ...stored, chars: line.chars };
         }
-        return line;
+        return withStoredNote;
       }),
       vocab:
         current && current.vocab.length
@@ -687,11 +778,38 @@ export interface LyricsEditorLoadResult {
   annotations: LyricsAnnotations;
 }
 
+export interface LyricsAnnotateProgress {
+  done: number;
+  total: number;
+  /** "offline" (jyutping+translation+notes) | "translation" (NMT) */
+  stage: string;
+  lang: string;
+  failures: number;
+}
+
+export interface LyricsEditorEvent {
+  type: string;
+  level: "info" | "warn" | "error";
+  message: string;
+  code: string;
+  detail: string;
+}
+
 export interface LyricsEditorDeps {
   labels: LyricsLabels;
   lang: LyricsLang;
   load: (song: SongRef) => Promise<LyricsEditorLoadResult>;
-  annotate: (text: string) => Promise<LyricsAnnotations>;
+  annotate: (
+    text: string,
+    opts?: {
+      onProgress?: (progress: LyricsAnnotateProgress) => void;
+      signal?: { cancelled: boolean };
+    },
+  ) => Promise<LyricsAnnotations>;
+  /* Admin error-log events (editor opened, regeneration
+   * started/finished/failed/cancelled, save ok/failed).
+   * Never carries lyrics content. */
+  onEvent?: (event: LyricsEditorEvent) => void;
   save: (song: SongRef & {
     text: string;
     annotations: LyricsAnnotations;
@@ -756,6 +874,82 @@ export function mountLyricsEditor(
   let loadError = false;
   let busy = false;
   let rowsTimer: ReturnType<typeof setTimeout> | null = null;
+  let annotateSignal: { cancelled: boolean } | null = null;
+  let lastProgress: LyricsAnnotateProgress | null = null;
+
+  function emit(
+    type: string,
+    level: "info" | "warn" | "error",
+    code: string,
+    detail: string,
+  ): void {
+    try {
+      deps.onEvent?.({
+        type,
+        level,
+        code,
+        message:
+          "Lyrics editor " + type + " — " +
+          (song.title || song.videoId),
+        detail:
+          "videoId=" + song.videoId +
+          (song.title ? " title=" + song.title.slice(0, 120) : "") +
+          (detail ? " " + detail : ""),
+      });
+    } catch {
+      /* logging never breaks editing */
+    }
+  }
+
+  function paintProgress(): void {
+    const box = container.querySelector<HTMLElement>("[data-le-progress]");
+    if (!box) return;
+    if (!busy || !lastProgress) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const bar = box.querySelector<HTMLProgressElement>("progress");
+    const label = box.querySelector<HTMLElement>("[data-le-progress-label]");
+    const pct = lastProgress.total
+      ? Math.round((lastProgress.done / lastProgress.total) * 100)
+      : 0;
+    if (bar) {
+      bar.max = 100;
+      bar.value = pct;
+      bar.setAttribute("aria-valuenow", String(pct));
+    }
+    if (label)
+      label.textContent = labels.regenProgress(
+        lastProgress.done,
+        lastProgress.total,
+        (lastProgress.stage === "translation"
+          ? labels.regenStageTranslation
+          : labels.regenStageOffline) +
+          (lastProgress.lang
+            ? " (" + lastProgress.lang.toUpperCase() + ")"
+            : ""),
+      );
+  }
+
+  function runAnnotate(
+    current: string,
+  ): Promise<LyricsAnnotations> {
+    annotateSignal = { cancelled: false };
+    lastProgress = { done: 0, total: 0, stage: "offline", lang: "", failures: 0 };
+    paintProgress();
+    return deps.annotate(current, {
+      signal: annotateSignal,
+      onProgress: (progress) => {
+        lastProgress = progress;
+        if (!destroyed) paintProgress();
+      },
+    });
+  }
+  const isCancelled = (e: unknown): boolean =>
+    !!e &&
+    typeof e === "object" &&
+    (e as { name?: string }).name === "LyricsAnnotateCancelled";
 
   const seedKnown = !!text.trim();
   function notifyDraft(): void {
@@ -992,6 +1186,14 @@ export function mountLyricsEditor(
       '<p class="sub" data-le-busy role="status" hidden>' +
       escHtml(labels.annotating) +
       "</p>" +
+      '<div class="lyrics-regen-progress" data-le-progress hidden>' +
+      '<progress max="100" value="0" aria-label="' +
+      escHtml(labels.regenerate) +
+      '"></progress>' +
+      '<span class="sub" data-le-progress-label role="status"></span>' +
+      '<button type="button" class="btn light" data-le-regen-cancel>' +
+      escHtml(labels.regenCancel) +
+      "</button></div>" +
       '<div class="lyrics-actions">' +
       '<button type="button" class="btn primary" data-le-save>' +
       escHtml(exists ? labels.saveLyrics : labels.addLyrics) +
@@ -1020,6 +1222,14 @@ export function mountLyricsEditor(
       box.innerHTML = statusHTML();
       bindRetry();
     }
+    const regenCancel = container.querySelector<HTMLButtonElement>(
+      "[data-le-regen-cancel]",
+    );
+    if (regenCancel)
+      regenCancel.addEventListener("click", () => {
+        if (annotateSignal) annotateSignal.cancelled = true;
+        regenCancel.disabled = true;
+      });
     const saveBtn =
       container.querySelector<HTMLButtonElement>("[data-le-save]");
     if (saveBtn && !busy)
@@ -1047,8 +1257,10 @@ export function mountLyricsEditor(
 
   function setBusy(on: boolean): void {
     busy = on;
+    if (!on) lastProgress = null;
     const note = container.querySelector<HTMLElement>("[data-le-busy]");
     if (note) note.hidden = !on;
+    paintProgress();
     container
       .querySelectorAll<HTMLButtonElement>(
         "[data-le-save],[data-le-delete],[data-le-regenerate]",
@@ -1226,10 +1438,15 @@ export function mountLyricsEditor(
           return;
         }
         setBusy(true);
-        deps
-          .annotate(current)
+        showError("");
+        const startedAt = Date.now();
+        const lineCount = lyricsTextLines(current).length;
+        emit("regeneration started", "info",
+          "LYRICS_REGEN_STARTED", "lines=" + lineCount);
+        runAnnotate(current)
           .then((generated) => {
             if (destroyed) return;
+            const failures = lastProgress?.failures ?? 0;
             annotations = mergeAnnotationsForSave({
               text: current,
               originalText: "", // force regeneration path
@@ -1239,9 +1456,33 @@ export function mountLyricsEditor(
             dirty = true;
             notifyDraft();
             paintRows();
-            deps.toast(labels.regenerated);
+            emit("regeneration finished",
+              failures ? "warn" : "info",
+              failures ? "LYRICS_REGEN_PARTIAL" : "LYRICS_REGEN_FINISHED",
+              "lines=" + lineCount + " failures=" + failures +
+                " duration_ms=" + (Date.now() - startedAt));
+            deps.toast(
+              failures
+                ? labels.regenPartial(failures)
+                : labels.regenerated,
+            );
           })
           .catch((e: unknown) => {
+            /* Cancelled or failed: existing annotations and
+               typing stay exactly as they were — the editor is
+               never left empty or blocked. */
+            if (isCancelled(e)) {
+              emit("regeneration cancelled", "warn",
+                "LYRICS_REGEN_CANCELLED",
+                "lines=" + lineCount +
+                  " duration_ms=" + (Date.now() - startedAt));
+              if (!destroyed) showError(labels.regenCancelled);
+              return;
+            }
+            emit("regeneration failed", "error",
+              "LYRICS_REGEN_FAILED",
+              "lines=" + lineCount + " error=" +
+                String(e instanceof Error ? e.message : e).slice(0, 300));
             if (!destroyed)
               showError(
                 e instanceof Error ? e.message : labels.lyricsLoadFailed,
@@ -1264,8 +1505,9 @@ export function mountLyricsEditor(
         if (locked()) return;
         showError("");
         setBusy(true);
-        deps
-          .annotate(current)
+        const saveStartedAt = Date.now();
+        const saveLines = lyricsTextLines(current).length;
+        runAnnotate(current)
           .then((generated) =>
             deps.save({
               ...song,
@@ -1279,6 +1521,10 @@ export function mountLyricsEditor(
             }),
           )
           .then((res) => {
+            emit("save succeeded", "info", "LYRICS_SAVE_SUCCEEDED",
+              "lines=" + saveLines +
+                " annotated=" + String(res?.annotated !== false) +
+                " duration_ms=" + (Date.now() - saveStartedAt));
             dirty = false;
             exists = true;
             originalText = current;
@@ -1291,6 +1537,15 @@ export function mountLyricsEditor(
             if (opts.onSaved) opts.onSaved();
           })
           .catch((e: unknown) => {
+            if (isCancelled(e)) {
+              emit("save cancelled", "warn", "LYRICS_SAVE_CANCELLED",
+                "lines=" + saveLines);
+              if (!destroyed) showError(labels.regenCancelled);
+              return;
+            }
+            emit("save failed", "error", "LYRICS_SAVE_FAILED",
+              "lines=" + saveLines + " error=" +
+                String(e instanceof Error ? e.message : e).slice(0, 300));
             if (!destroyed)
               showError(
                 e instanceof Error ? e.message : labels.lyricsLoadFailed,
@@ -1432,6 +1687,8 @@ export function mountLyricsEditor(
   }
 
   paint();
+  emit("editor opened", "info", "LYRICS_EDITOR_OPENED",
+    "known_exists=" + String(exists));
   startLoad();
 
   return {

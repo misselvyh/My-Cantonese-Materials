@@ -492,7 +492,7 @@ describe("culture cards hide the lesson title", () => {
   });
   test("wiring: heading helper + source without lesson title in Culture", () => {
     expect(legacy).toContain("var heading=studyCardHeading(item,kind);");
-    expect(legacy).toContain('kind==="culture"?"":" · "');
+    expect(legacy).toContain('kind==="culture"&&item.lesson>-1');
     /* Search/filters/open-lesson stay. */
     expect(legacy).toContain("filterStudyNotes(cultureItems()");
     expect(legacy).toContain("data-open-lesson");
@@ -526,5 +526,49 @@ describe("music: YouTube load retries before failure (2027-01-02)", () => {
     expect(legacy).toContain('runNmtExcerptDiagnostic("download")');
     expect(legacy).toContain("nmtDiagNoCurrentRun");
     expect(legacy).toContain("nmtDiagHistory");
+  });
+});
+
+/* Lam, 2027-01-02: Grammar tab shows no lesson title, no book,
+ * no lesson reference/link; line breaks in content are kept. */
+describe("grammar tab without lesson/book/link + line breaks", () => {
+  test("grammar items carry no lesson/book/search exposure", () => {
+    const items = legacy.slice(
+      legacy.indexOf("function grammarItems()"),
+      legacy.indexOf("function cultureItems()"));
+    expect(items).toContain("lesson:-1,book:-1");
+    expect(items).not.toContain("bookTitle");
+    expect(items).not.toContain("lessonShort");
+    expect(items).not.toContain("title:L.t");
+    expect(items).toContain('join("\\n\\n")');
+  });
+  test("no book filter, no lesson sort/title sort in Grammar", () => {
+    const shell = legacy.slice(
+      legacy.indexOf("function renderGrammarShell()"),
+      legacy.indexOf("function renderCultureShell()"));
+    expect(shell).not.toContain("grammar-book");
+    expect(shell).not.toContain("sortLesson");
+    expect(shell).not.toContain("sortTitle");
+    expect(shell).toContain("sortDefault");
+    expect(legacy).toContain(
+      'grammarSearchPh: "Search grammar… (word, jyutping)"');
+    expect(legacy).toContain(
+      'grammarSearchPh: "Rechercher… (mot, jyutping)"');
+  });
+  test("card source/open-lesson only in Culture", () => {
+    const card = legacy.slice(
+      legacy.indexOf("function studyCardHTML"),
+      legacy.indexOf("function bindStudyList"));
+    expect(card).toContain('kind==="culture"&&item.lesson>-1');
+    expect(card).not.toContain("LESSONS[item.lesson].t");
+  });
+  test("line breaks preserved in display CSS", () => {
+    const theme = readFileSync(
+      new URL("./theme.css", import.meta.url), "utf8");
+    expect(theme).toContain(".study-text{margin:0;line-height:1.65;color:var(--ink);white-space:pre-wrap");
+    expect(theme).toContain(".teacher-p{");
+    expect(theme).toContain("white-space:pre-wrap");
+    expect(theme).toContain(".lyrics-tnote{white-space:pre-wrap");
+    expect(theme).toContain(".tnote{white-space:pre-wrap");
   });
 });

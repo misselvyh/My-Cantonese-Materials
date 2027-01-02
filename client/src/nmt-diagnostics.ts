@@ -39,24 +39,33 @@ export type NmtSkipReason =
  *  default instead of being silently overwritten. */
 export const NMT_DEFAULT_CONFIDENCE_THRESHOLD = -1.2;
 
-/** True when the NMT backend itself could not initialise
+/** True when the NMT backend itself cannot run on this device
  *  (runtime/session load, missing WebGPU adapter under the
- *  mobile guardrail, wasm assets, dead worker): retrying the
- *  remaining diagnostic lines would only repeat the same
- *  failure, so the run stops at that line with the exact
- *  error logged — instead of 5 silent LOW_CONFIDENCE lines
- *  (Lam's 2027-01-02 export: "webgpuInit is not a function"
- *  on all 5). Per-line failures (generation timeout, low
- *  confidence, model not installed) are not backend failures. */
+ *  mobile guardrail, wasm assets, dead worker — and, since
+ *  Lam's 2027-01-02 light run, a WebGPU compute-pipeline
+ *  creation failure at the first MatMulNBits dispatch:
+ *  "failed to call OrtRun() … MatMulNBits …
+ *  CreateComputePipelines failed with VK_ERROR_UNKNOWN" on
+ *  her S23 Ultra / Adreno Vulkan driver, lines 2 and 3,
+ *  session itself created fine): retrying the remaining
+ *  diagnostic lines would only repeat the same failure (and
+ *  reload the 1.4 GB session each time), so the run stops at
+ *  that line with the exact error logged. Per-line failures
+ *  (generation timeout, low confidence, model not installed)
+ *  are not backend failures. */
 export function isNmtBackendInitFailure(error: string): boolean {
   const e = String(error || "");
   return (
     e.startsWith("load_failed:") ||
+    e.startsWith("backend_failed:") ||
     e.startsWith("webgpu_required") ||
     e.startsWith("wasm_load_failed:") ||
     e.startsWith("worker_error") ||
     e.startsWith("timeout_load") ||
-    e.includes("no available backend found")
+    e.includes("no available backend found") ||
+    e.includes("CreateComputePipelines failed") ||
+    e.includes("VK_ERROR_UNKNOWN") ||
+    (e.includes("MatMulNBits") && e.includes("OrtRun"))
   );
 }
 
@@ -86,6 +95,11 @@ export interface NmtTraceLine {
   /** Full error (message + stack when available), never masked. */
   nmt_error: string;
   translation: string;
+  /** Admin backend choice that applied ("auto"/"webgpu"/"wasm"). */
+  backend?: string;
+  /** Diagnostic only: TM / phrase table bypassed so the line
+   *  really exercised inference (2027-01-02). */
+  forced_nmt?: boolean;
 }
 
 /** The 5 excerpt lines Lam quoted on 2027-01-01 (EN). */
@@ -490,6 +504,10 @@ export function finishNmtDiagnosticRun(
 }
 
 export interface NmtDiagnosticState {
+  /** App build running on this device (cache check). */
+  buildVersion?: string;
+  /** Admin backend choice: "auto" | "webgpu" | "wasm". */
+  backend?: string;
   /** Saved toggle value actually used for routing on this device. */
   runtimeEnabled: boolean;
   /** Device-local mirror of the toggle (survives a failed startup
@@ -541,7 +559,10 @@ export interface NmtDiagnosticRunSummary {
   trigger: string;
   expectedLines: number;
   completedLines: number;
-  /** Lines of this run in [NMT] or [TRANSLATION_MEMORY]. */
+  /** Lines of this run really produced by [NMT] inference.
+   *  The diagnostic forces the NMT path (TM / phrase table
+   *  bypassed), so the criterion measures inference only;
+   *  TM stays acceptable in production, not here. */
   passCount: number;
   criterion: { required: number; total: number; met: boolean | null };
   /** Why this is / is not a current result, in plain words. */
@@ -628,9 +649,7 @@ export function summarizeNmtDiagnosticRun(
       historyTrace: trace,
     };
   }
-  const passCount = runLines.filter(
-    (l) => l.path === "NMT" || l.path === "TRANSLATION_MEMORY",
-  ).length;
+  const passCount = runLines.filter((l) => l.path === "NMT").length;
   const complete =
     runMeta.status === "completed" && runLines.length >= total;
   return {
@@ -711,6 +730,78 @@ export function nmtDiagnosticNeedsRun(
   );
 }
 
+
+/* ---- Backend failure marker (per device + build) ----
+ * A backend that failed identically (e.g. MatMulNBits pipeline
+ * creation on Adreno/Vulkan) must not be reloaded line after
+ * line: the failure is remembered on this device for this app
+ * build and this backend choice, the diagnostic stops cleanly
+ * with the reason, and only an explicit admin retry (button),
+ * a backend-choice change or a new build tries again. */
+export const NMT_BACKEND_FAILURE_KEY = "cantonese-nmt-backend-failure-v1";
+
+export interface NmtBackendFailure {
+  backend: string;
+  buildVersion: string;
+  error: string;
+  at: string;
+  runId: string;
+}
+
+export function recordNmtBackendFailure(
+  failure: Omit<NmtBackendFailure, "at">,
+  storage: TraceStorage | null = defaultStorage(),
+  now: Date = new Date(),
+): NmtBackendFailure {
+  const entry = { ...failure, at: now.toISOString() };
+  if (storage) {
+    try {
+      storage.setItem(NMT_BACKEND_FAILURE_KEY, JSON.stringify(entry));
+    } catch {
+      /* best-effort, like the trace */
+    }
+  }
+  return entry;
+}
+
+export function loadNmtBackendFailure(
+  storage: TraceStorage | null = defaultStorage(),
+): NmtBackendFailure | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(NMT_BACKEND_FAILURE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as NmtBackendFailure) : null;
+    return parsed && parsed.backend && parsed.error ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearNmtBackendFailure(
+  storage: TraceStorage | null = defaultStorage(),
+): void {
+  try {
+    storage?.removeItem(NMT_BACKEND_FAILURE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The remembered failure applies only to the same backend
+ *  choice on the same build: switching to WASM (or deploying a
+ *  fix) is exactly the fresh attempt the admin intends. */
+export function nmtBackendFailureApplies(
+  failure: NmtBackendFailure | null,
+  backend: string,
+  buildVersion: string,
+): boolean {
+  return (
+    !!failure &&
+    failure.backend === backend &&
+    failure.buildVersion === buildVersion
+  );
+}
+
 /** The diagnostic table Lam asked for, as data: five questions,
  *  answered from state read on this device at load — never from
  *  static text. `currentRun` is the replayed 5-line result (or
@@ -729,7 +820,7 @@ export function buildNmtDiagnosticReport(
     runMeta,
   );
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     generatedAt: new Date().toISOString(),
     questions: {
       runtimeToggleEnabled: state.runtimeEnabled,

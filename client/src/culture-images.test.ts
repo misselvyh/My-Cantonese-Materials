@@ -97,7 +97,7 @@ describe("culture theme classifier", () => {
       expect(occurrences).toBe(3);
     }
     /* Lesson title still hidden on culture cards. */
-    expect(legacy).toContain('kind==="culture"?"":" · "');
+    expect(legacy).toContain('kind==="culture"&&item.lesson>-1');
     expect(theme).toContain(".study-card-img{");
     expect(theme).toContain('html[data-theme="masculine"] .study-card-img');
   });

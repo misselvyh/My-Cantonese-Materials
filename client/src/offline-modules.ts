@@ -65,6 +65,13 @@ export interface ModuleSettings {
     /** Mean log-probability per token below which the NMT
      *  output is rejected as [LOW_CONFIDENCE]. */
     confidenceThreshold: number;
+    /** Inference backend choice (admin, 2027-01-02):
+     *  "auto" = WebGPU safe device, WASM only where the device
+     *  is not memory-constrained; "webgpu" = WebGPU only;
+     *  "wasm" = CPU WASM explicitly (slow, ~1.4 GB heap, one
+     *  line at a time — the honest fallback when the GPU
+     *  driver rejects the MatMulNBits pipeline). */
+    backend: "auto" | "webgpu" | "wasm";
     /** Legacy field from the abandoned OPUS-MT pivot; kept so
      *  saved settings still validate, ignored by the app. */
     yueZhRepo: string;
@@ -81,7 +88,7 @@ export const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   fallback: { enabled: true },
   teacherRegion: { enabled: true },
   translationMemory: { enabled: true },
-  nmt: { enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, yueZhRepo: "" },
+  nmt: { enabled: false, timeoutMs: 10000, confidenceThreshold: -1.2, backend: "auto", yueZhRepo: "" },
 };
 
 function boolOr(value: unknown, fallback: boolean): boolean {
@@ -151,6 +158,9 @@ export function normalizeModuleSettings(raw: unknown): ModuleSettings {
         Math.round(numOr(sec("nmt").timeoutMs, d.nmt.timeoutMs)))),
       confidenceThreshold: Math.min(0, Math.max(-6,
         numOr(sec("nmt").confidenceThreshold, d.nmt.confidenceThreshold))),
+      backend: (["auto", "webgpu", "wasm"].includes(sec("nmt").backend)
+        ? sec("nmt").backend
+        : d.nmt.backend) as ModuleSettings["nmt"]["backend"],
       yueZhRepo: typeof sec("nmt").yueZhRepo === "string"
         ? sec("nmt").yueZhRepo.slice(0, 120)
         : d.nmt.yueZhRepo,

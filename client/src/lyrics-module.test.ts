@@ -68,6 +68,12 @@ const labels: LyricsLabels = {
   addVocab: "Add a vocabulary word",
   removeVocab: "Remove",
   annotating: "Saving…",
+  regenProgress: (done, total, stage) => `${done}/${total} lines · ${stage}`,
+  regenStageOffline: "transcription · translation · notes",
+  regenStageTranslation: "translation (NMT)",
+  regenCancel: "Cancel regeneration",
+  regenCancelled: "Regeneration cancelled.",
+  regenPartial: (n) => `Partial: ${n}`,
   saved: "Lyrics saved.",
   savedIncomplete: "Lyrics saved, annotation incomplete.",
   deleted: "Lyrics deleted.",
@@ -697,5 +703,92 @@ describe("save merge: weak fallback never overwrites a better stored line", () =
     expect(merged.en?.lines[0]?.translation).toContain("silver screen");
     expect(merged.en?.lines[0]?.path).toBe("NMT");
     expect(merged.en?.lines[1]?.translation).toBe("A new line.");
+  });
+});
+
+/* Lam, 2027-01-02: old word-by-word lines must be upgraded on
+ * save/display, regeneration must preserve manual edits and
+ * notes, progress is visible/cancellable, editor events logged. */
+describe("annotation freshness + regeneration safety (2027-01-02)", () => {
+  const stale = {
+    en: { lines: [{
+      chars: "告別再重逢 只有後悔沒有作用", jyut: "",
+      translation: "Say goodbye again meet again only regret there is no / have not action.",
+      note: "teacher note", noteRegion: "hk", path: "FALLBACK_DICT",
+    }], vocab: [] },
+  };
+  const generated = {
+    en: { lines: [{
+      chars: "告別再重逢 只有後悔沒有作用", jyut: "gou3 bit6",
+      translation: "Say goodbye then meet again only regret does no good.",
+      note: "", noteRegion: "", path: "PHRASE_TABLE", confidence: 0.9,
+    }], vocab: [] },
+  };
+
+  test("re-save with unchanged text upgrades stale word-by-word line", () => {
+    const merged = mergeAnnotationsForSave({
+      text: "告別再重逢 只有後悔沒有作用",
+      originalText: "告別再重逢 只有後悔沒有作用",
+      current: stale, generated,
+    });
+    expect(merged.en?.lines[0]?.translation).toBe(
+      "Say goodbye then meet again only regret does no good.");
+    expect(merged.en?.lines[0]?.path).toBe("PHRASE_TABLE");
+    // Teacher note survives the upgrade.
+    expect(merged.en?.lines[0]?.note).toBe("teacher note");
+  });
+
+  test("manual edit is never replaced; stored NMT not downgraded", () => {
+    const manual = { en: { lines: [{
+      chars: "告別再重逢 只有後悔沒有作用", jyut: "x",
+      translation: "My own translation.", note: "", path: "MANUAL",
+      edited: true,
+    }], vocab: [] } };
+    expect(mergeAnnotationsForSave({
+      text: "告別再重逢 只有後悔沒有作用",
+      originalText: "告別再重逢 只有後悔沒有作用",
+      current: manual, generated,
+    }).en?.lines[0]?.translation).toBe("My own translation.");
+    const nmt = { en: { lines: [{
+      chars: "告別再重逢 只有後悔沒有作用", jyut: "x",
+      translation: "NMT translation.", note: "", path: "NMT",
+      confidence: 0.8,
+    }], vocab: [] } };
+    const rules = { en: { lines: [{
+      chars: "告別再重逢 只有後悔沒有作用", jyut: "x",
+      translation: "Rules translation.", note: "", path: "IMPROVED_RULES",
+      confidence: 0.6,
+    }], vocab: [] } };
+    expect(mergeAnnotationsForSave({
+      text: "告別再重逢 只有後悔沒有作用",
+      originalText: "告別再重逢 只有後悔沒有作用",
+      current: nmt, generated: rules,
+    }).en?.lines[0]?.translation).toBe("NMT translation.");
+  });
+
+  test("regeneration keeps stored note when generated has none", () => {
+    const merged = mergeAnnotationsForSave({
+      text: "告別再重逢 只有後悔沒有作用", originalText: "",
+      current: stale, generated,
+    });
+    expect(merged.en?.lines[0]?.note).toBe("teacher note");
+    expect(merged.en?.lines[0]?.noteRegion).toBe("hk");
+  });
+
+  test("progress bar, cancel, partial state and event log wiring", () => {
+    expect(moduleSrc).toContain("data-le-progress");
+    expect(moduleSrc).toContain("data-le-regen-cancel");
+    expect(moduleSrc).toContain("LyricsAnnotateCancelled");
+    expect(moduleSrc).toContain("LYRICS_REGEN_STARTED");
+    expect(moduleSrc).toContain("LYRICS_REGEN_FINISHED");
+    expect(moduleSrc).toContain("LYRICS_REGEN_FAILED");
+    expect(moduleSrc).toContain("LYRICS_SAVE_SUCCEEDED");
+    expect(moduleSrc).toContain("LYRICS_SAVE_FAILED");
+    expect(moduleSrc).toContain("LYRICS_EDITOR_OPENED");
+    expect(legacy).toContain('source:"lyrics"');
+    expect(legacy).toContain("onProgress");
+    expect(actions).toContain('"lyrics"');
+    // Cancel/failure keep existing annotations: merge only on success.
+    expect(moduleSrc).toContain("existing annotations and");
   });
 });

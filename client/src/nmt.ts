@@ -50,6 +50,7 @@
 // adapter were all fine. Only the .wasm path is overridden now;
 // the bundle's embedded asyncify factory (which defines
 // webgpuInit) must not be replaced by an external .mjs.
+import { isNmtBackendInitFailure } from "./nmt-diagnostics";
 import workerSource from "./nmt-worker.js" with { type: "text" };
 import ortSource from "../../node_modules/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs" with { type: "text" };
 import tokenizerSource from "../../node_modules/@huggingface/tokenizers/dist/tokenizers.min.mjs" with { type: "text" };
@@ -517,6 +518,7 @@ export async function downloadNmtModel(
     return { id: model.id, state: "unavailable", downloadedBytes: 0, downloadedAt: null, error: model.note, missingFiles: [] };
   }
   loadFailure = null;
+  backendFailure = null;
   invalidateNmtStatusCache();
   // Ask the browser to keep the cache (best effort).
   try {
@@ -581,6 +583,8 @@ export async function downloadNmtModel(
 export async function deleteNmtModel(model: NmtModelInfo): Promise<void> {
   stopNmtWorker();
   loadFailure = null;
+  backendFailure = null;
+  backendFailure = null;
   invalidateNmtStatusCache();
   if (model.repo) {
     const cache = await caches.open(CACHE_NAME);
@@ -603,6 +607,11 @@ export interface NmtTranslation {
   elapsedMs: number;
   downloadedBytes: number;
   device: "webgpu" | "wasm";
+  /** Admin backend choice that produced this line. */
+  backend?: NmtBackendChoice;
+  /** WebGPU device features actually requested (subgroups
+   *  deliberately excluded — see nmt-worker.js). */
+  webgpuFeatures?: string[];
   /** Why WebGPU was not used (no navigator.gpu / no adapter /
    *  session failure), when the line ran on WASM. */
   deviceErrors?: string[];
@@ -629,11 +638,26 @@ export interface NmtTimeouts {
  *  could never start); on WebGPU the first token must come
  *  within 2 s once warm, then generation may run to 60 s;
  *  on WASM the admin timeout bounds the first token. */
+export type NmtBackendChoice = "auto" | "webgpu" | "wasm";
+
 export function nmtTimeouts(
   timeoutMs: number,
   webgpu: boolean,
+  backend: NmtBackendChoice = "auto",
 ): NmtTimeouts {
   const admin = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 10000;
+  if (backend === "wasm") {
+    /* Explicit CPU fallback (admin choice): a 1.8B q4 model on
+       single-thread WASM prefills/decodes far slower than
+       WebGPU. Bounded and honest instead of a fake 60 s cap
+       that could never produce a line: first token up to
+       120 s, whole line up to 300 s, one line at a time. */
+    return {
+      loadMs: 300000,
+      firstTokenMs: Math.max(120000, admin),
+      totalMs: Math.max(300000, admin),
+    };
+  }
   return {
     loadMs: 180000,
     firstTokenMs: webgpu ? 2000 : Math.max(2000, admin),
@@ -687,6 +711,13 @@ let workerSeq = 0;
  *  exact error immediately instead of each retrying a 1.4 GB
  *  load. Cleared by download/delete. */
 let loadFailure: string | null = null;
+/** A backend that failed at run time (MatMulNBits pipeline
+ *  creation on Adreno/Vulkan, Lam 2027-01-02) is remembered
+ *  for this page session too: following lines report the same
+ *  exact error immediately instead of reloading the 1.4 GB
+ *  session per line. Cleared by an explicit admin retry,
+ *  a backend-choice change, download or delete. */
+let backendFailure: string | null = null;
 
 interface PendingLine {
   onProgress: (msg: Record<string, unknown>) => void;
@@ -705,6 +736,7 @@ const awaitingCancelAck = new Set<number>();
  *  allowed one fresh attempt in a fresh worker. */
 export function resetNmtLoadFailure(): void {
   loadFailure = null;
+  backendFailure = null;
 }
 
 export function stopNmtWorker(): void {
@@ -771,6 +803,11 @@ export interface NmtTranslateOpts {
    *  1.4 GB of weights into the WASM heap when no WebGPU adapter
    *  is really available (the tab-crash path). */
   requireWebGpu?: boolean;
+  /** Admin backend choice; "wasm" is the explicit CPU fallback
+   *  (allowed on constrained devices, bounded + one line at a
+   *  time), "webgpu" never falls back, "auto" = WebGPU safe
+   *  device then WASM only when not constrained. */
+  backend?: NmtBackendChoice;
 }
 
 /* Strictly one line at a time, whatever the caller does: two
@@ -796,7 +833,11 @@ async function translateWithNmtOnce(
   opts: NmtTranslateOpts,
 ): Promise<NmtAttempt> {
   const startedAt = Date.now();
-  const timeouts = nmtTimeouts(opts.timeoutMs, webGpuAvailable());
+  const backend: NmtBackendChoice =
+    opts.backend === "webgpu" || opts.backend === "wasm"
+      ? opts.backend
+      : "auto";
+  const timeouts = nmtTimeouts(opts.timeoutMs, webGpuAvailable(), backend);
   const fail = (
     error: string,
     extra: Partial<NmtAttempt> = {},
@@ -828,6 +869,7 @@ async function translateWithNmtOnce(
     );
   }
   if (loadFailure) return fail(loadFailure);
+  if (backendFailure) return fail(backendFailure);
   let wasmUrl: string;
   try {
     const assembled = await withNmtTimeout(assembledWasmUrl(), 60000);
@@ -922,6 +964,14 @@ async function translateWithNmtOnce(
         } else {
           const error = String(msg.error || "worker_error");
           if (error.startsWith("load_failed:")) loadFailure = error;
+          else if (isNmtBackendInitFailure(error)) {
+            /* Same backend, same device: do not reload the
+               session for the next line. Free the GPU session
+               now; the exact error is reported from memory
+               until an explicit admin retry / backend change. */
+            backendFailure = error;
+            setTimeout(() => stopNmtWorker(), 0);
+          }
           settle(
             fail(error, {
               stack: typeof msg.stack === "string" ? msg.stack : undefined,
@@ -966,6 +1016,7 @@ async function translateWithNmtOnce(
         },
         maxNewTokens: opts.maxNewTokens || 0,
         requireWebGpu: !!opts.requireWebGpu,
+        backend,
         ortUrl: blobModuleUrl(ortSource),
         tokenizerUrl: blobModuleUrl(tokenizerSource),
         wasmUrl,

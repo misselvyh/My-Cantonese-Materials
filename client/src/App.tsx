@@ -513,7 +513,7 @@ export function App() {
           authToken: tok(),
       }),
       reportClientError: (args: {
-        source: "client" | "playlist" | "nmt";
+        source: "client" | "playlist" | "nmt" | "lyrics";
         level: "info" | "warn" | "error";
         message: string;
         code: string;
@@ -526,7 +526,7 @@ export function App() {
       }) =>
         api.adminListErrorLogs({
           authToken: tok(),
-          source: args.source as "all" | "server" | "client" | "auth" | "email" | "nmt" | "playlist",
+          source: args.source as "all" | "server" | "client" | "auth" | "email" | "nmt" | "playlist" | "lyrics",
           level: args.level as "all" | "info" | "warn" | "error",
           query: args.query,
           period: args.period as "all" | "24h" | "7d" | "30d",

@@ -24,11 +24,15 @@ import {
   lyricsComplete as lyricsDataComplete,
   mountLyricsDisplay as mountLyricsDisplayModule,
   mountLyricsEditor as mountLyricsEditorModule,
+  generatedLineReplacesStored,
+  hasDictionaryResidue,
+  translationPathRank,
 } from "./lyrics-module";
+import { APP_BUILD_VERSION } from "./build-version";
 import { CHANGELOG, groupChangelogByDate } from "./changelog";
 import ToJyutping from "to-jyutping";
 import { nmtModels, nmtModelStatuses, downloadNmtModel, deleteNmtModel, translateWithNmt, stopNmtWorker, resetNmtLoadFailure, webGpuAvailable, formatBytes, nmtTimeouts, NMT_RUNTIME_AVAILABLE } from "./nmt";
-import { NMT_EXCERPT_LINES, NMT_DEFAULT_CONFIDENCE_THRESHOLD, classifyNmtSkipReason, isNmtBackendInitFailure, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun, updateNmtDiagnosticRunProgress, pauseNmtDiagnosticRun, detectInterruptedNmtDiagnosticRun, markNmtDiagnosticInterrupted, assessNmtDiagnosticRisk, beginNmtHeavyOp, loadNmtHeavyOp, clearNmtHeavyOp, detectInterruptedNmtHeavyOp } from "./nmt-diagnostics";
+import { NMT_EXCERPT_LINES, NMT_DEFAULT_CONFIDENCE_THRESHOLD, classifyNmtSkipReason, isNmtBackendInitFailure, recordNmtTrace, loadNmtTrace, clearNmtTrace, buildNmtDiagnosticReport, beginNmtDiagnosticRun, finishNmtDiagnosticRun, loadNmtDiagnosticRun, summarizeNmtDiagnosticRun, nmtDiagnosticNeedsRun, updateNmtDiagnosticRunProgress, pauseNmtDiagnosticRun, detectInterruptedNmtDiagnosticRun, markNmtDiagnosticInterrupted, assessNmtDiagnosticRisk, beginNmtHeavyOp, loadNmtHeavyOp, clearNmtHeavyOp, detectInterruptedNmtHeavyOp, recordNmtBackendFailure, loadNmtBackendFailure, clearNmtBackendFailure, nmtBackendFailureApplies } from "./nmt-diagnostics";
 import { NMT_VALIDATION_CASES, buildNmtValidationReport, evaluateValidationCase, probeWebGpu } from "./nmt-validation";
 
 export interface LearnerSnapshot {
@@ -143,7 +147,7 @@ export interface AppServices {
   synthesizeSpeech: (text: string, gender: "f" | "m" | "", variant: number, jyutping?: string, ipa?: string) => Promise<any>;
   synthesizeSpeechBatch: (items: { text: string; gender: "f" | "m" | ""; variant: number; jyutping?: string; ipa?: string }[]) => Promise<any>;
   adminAudioCacheStatus: () => Promise<any>;
-  reportClientError: (args: { source: "client" | "playlist" | "nmt"; level: "warn" | "error"; message: string; code: string; page: string; detail: string }) => Promise<any>;
+  reportClientError: (args: { source: "client" | "playlist" | "nmt" | "lyrics"; level: "info" | "warn" | "error"; message: string; code: string; page: string; detail: string }) => Promise<any>;
   adminListErrorLogs: (args: { source: string; level: string; query: string; period: string; offset: number; limit: number }) => Promise<any>;
   adminClearErrorLogs: () => Promise<any>;
   adminExportBackup: (sections: Record<string, boolean>) => Promise<any>;
@@ -244,6 +248,12 @@ Object.assign(I18N.en, {
   lyricsEditVocab: "Key vocabulary (editable)",
   lyricsRegenerate: "Regenerate transcription & translation (offline)",
   lyricsRegenerated: "Transcription and translation regenerated from the offline modules — review, edit, then save.",
+  lyricsRegenProgress: "{done}/{total} lines · {stage}",
+  lyricsRegenStageOffline: "transcription · translation · notes",
+  lyricsRegenStageTranslation: "translation (NMT)",
+  lyricsRegenCancel: "Cancel regeneration",
+  lyricsRegenCancelled: "Regeneration cancelled — your existing lyrics and edits are unchanged.",
+  lyricsRegenPartial: "Regenerated with {n} line(s) kept from the offline fallback (NMT unavailable) — review, edit, then save.",
   lyricsEditorLang: "Annotation language",
   lyricsConfidence: "Confidence {n}%",
   lyricsLowConfidence: "Low confidence — check this line",
@@ -314,6 +324,12 @@ Object.assign(I18N.fr, {
   lyricsEditVocab: "Vocabulaire clé (modifiable)",
   lyricsRegenerate: "Régénérer transcription & traduction (hors ligne)",
   lyricsRegenerated: "Transcription et traduction régénérées depuis les modules hors ligne — relis, modifie, puis enregistre.",
+  lyricsRegenProgress: "{done}/{total} lignes · {stage}",
+  lyricsRegenStageOffline: "transcription · traduction · notes",
+  lyricsRegenStageTranslation: "traduction (NMT)",
+  lyricsRegenCancel: "Annuler la régénération",
+  lyricsRegenCancelled: "Régénération annulée — tes paroles et modifications existantes sont inchangées.",
+  lyricsRegenPartial: "Régénéré avec {n} ligne(s) gardée(s) du repli hors ligne (NMT indisponible) — relis, modifie, puis enregistre.",
   lyricsEditorLang: "Langue de l'annotation",
   lyricsConfidence: "Confiance {n} %",
   lyricsLowConfidence: "Confiance faible — vérifie cette ligne",
@@ -384,6 +400,12 @@ Object.assign(I18N.zh, {
   lyricsEditVocab: "重點詞彙（可編輯）",
   lyricsRegenerate: "重新生成轉寫與翻譯（離線）",
   lyricsRegenerated: "轉寫同翻譯已由離線模組重新生成——檢查、修改，然後儲存。",
+  lyricsRegenProgress: "{done}/{total} 行 · {stage}",
+  lyricsRegenStageOffline: "轉寫 · 翻譯 · 筆記",
+  lyricsRegenStageTranslation: "翻譯（NMT）",
+  lyricsRegenCancel: "取消重新生成",
+  lyricsRegenCancelled: "已取消重新生成——現有歌詞同修改保持不變。",
+  lyricsRegenPartial: "已重新生成，{n} 行保留離線後備翻譯（NMT 不可用）——檢查、修改，然後儲存。",
   lyricsEditorLang: "標註語言",
   lyricsConfidence: "信心 {n}%",
   lyricsLowConfidence: "信心低——請檢查呢一行",
@@ -432,7 +454,7 @@ Object.assign(I18N.en, {
   logsAllSources: "All sources", logsAllLevels: "All levels",
   logsSourceServer: "Server", logsSourceClient: "Client",
   logsSourceAuth: "Sign-in", logsSourceEmail: "Email",
-  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist", logsSourceLyrics: "Lyrics",
   logsLevelInfo: "Info", logsLevelWarn: "Warning", logsLevelError: "Error",
   logsPeriodAll: "All periods", logsPeriod24h: "Last 24 hours",
   logsPeriod7d: "Last 7 days", logsPeriod30d: "Last 30 days",
@@ -458,7 +480,7 @@ Object.assign(I18N.fr, {
   logsAllSources: "Toutes les sources", logsAllLevels: "Tous les niveaux",
   logsSourceServer: "Serveur", logsSourceClient: "Client",
   logsSourceAuth: "Connexion", logsSourceEmail: "E-mail",
-  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "Playlist", logsSourceLyrics: "Paroles",
   logsLevelInfo: "Info", logsLevelWarn: "Avertissement", logsLevelError: "Erreur",
   logsPeriodAll: "Toutes les périodes", logsPeriod24h: "Dernières 24 h",
   logsPeriod7d: "7 derniers jours", logsPeriod30d: "30 derniers jours",
@@ -484,7 +506,7 @@ Object.assign(I18N.zh, {
   logsAllSources: "所有來源", logsAllLevels: "所有級別",
   logsSourceServer: "伺服器", logsSourceClient: "用戶端",
   logsSourceAuth: "登入", logsSourceEmail: "電郵",
-  logsSourceNmt: "NMT", logsSourcePlaylist: "播放清單",
+  logsSourceNmt: "NMT", logsSourcePlaylist: "播放清單", logsSourceLyrics: "歌詞",
   logsLevelInfo: "資訊", logsLevelWarn: "警告", logsLevelError: "錯誤",
   logsPeriodAll: "所有時段", logsPeriod24h: "最近 24 小時",
   logsPeriod7d: "最近 7 日", logsPeriod30d: "最近 30 日",
@@ -513,9 +535,9 @@ Object.assign(CATS_I18N, {
 Object.assign(I18N.en, {
   grammar: "Grammar", culture: "Culture",
   grammarTitle: "Grammar focus", cultureTitle: "Culture notes",
-  grammarSearchPh: "Search grammar… (word, jyutping, lesson)",
+  grammarSearchPh: "Search grammar… (word, jyutping)",
   cultureSearchPh: "Search culture… (theme, word, lesson)",
-  sortLesson: "Lesson order", sortTitle: "Title A–Z",
+  sortLesson: "Lesson order", sortTitle: "Title A–Z", sortDefault: "Default order",
   sortTheme: "Theme", sortCefrAsc: "CEFR A1 → C2",
   sortCefrDesc: "CEFR C2 → A1",
   subTheme: "Sub-theme", allSubThemes: "All sub-themes",
@@ -550,9 +572,9 @@ Object.assign(I18N.en, {
 Object.assign(I18N.fr, {
   grammar: "Grammaire", culture: "Culture",
   grammarTitle: "Points de grammaire", cultureTitle: "Notes de culture",
-  grammarSearchPh: "Rechercher… (mot, jyutping, leçon)",
+  grammarSearchPh: "Rechercher… (mot, jyutping)",
   cultureSearchPh: "Rechercher… (thème, mot, leçon)",
-  sortLesson: "Ordre des leçons", sortTitle: "Titre A–Z",
+  sortLesson: "Ordre des leçons", sortTitle: "Titre A–Z", sortDefault: "Ordre par défaut",
   sortTheme: "Thème", sortCefrAsc: "CECR A1 → C2",
   sortCefrDesc: "CECR C2 → A1",
   subTheme: "Sous-thème", allSubThemes: "Tous",
@@ -587,9 +609,9 @@ Object.assign(I18N.fr, {
 Object.assign(I18N.zh, {
   grammar: "文法", culture: "文化",
   grammarTitle: "文法重點", cultureTitle: "文化筆記",
-  grammarSearchPh: "搜尋文法…（詞、粵拼、課）",
+  grammarSearchPh: "搜尋文法…（詞、粵拼）",
   cultureSearchPh: "搜尋文化…（主題、詞、課）",
-  sortLesson: "按課次序", sortTitle: "標題 A–Z",
+  sortLesson: "按課次序", sortTitle: "標題 A–Z", sortDefault: "預設次序",
   sortTheme: "主題", sortCefrAsc: "CEFR A1 → C2",
   sortCefrDesc: "CEFR C2 → A1",
   subTheme: "子主題", allSubThemes: "全部子主題",
@@ -662,6 +684,11 @@ Object.assign(I18N.en, {
   nmtApproxSize: "≈ {size} (q4), cached on this device only",
   nmtOriginNote: "The cache belongs to this web address ({origin}): a model downloaded on another address (old workers.dev name, Muse…) is not present here — download it again on this address.",
   nmtTimeout: "First-token timeout on WASM (ms); WebGPU first token 2 s, generation up to 60 s, model load separate",
+  nmtBackend: "NMT backend",
+  nmtBackendAuto: "Auto — WebGPU (safe device, no subgroups); WASM only if unconstrained",
+  nmtBackendWebgpu: "WebGPU only (safe device, no subgroups)",
+  nmtBackendWasm: "WASM CPU only — explicit fallback: slow, ≈1.4 GB memory, one line at a time",
+  nmtBackendWasmWarning: "WASM CPU on a phone: expect tens of seconds per line and high memory use. One line at a time; the session is freed after the diagnostic.",
   nmtConfidenceThreshold: "NMT confidence threshold (mean log-prob/token) — below: low confidence",
   nmtRuntimeMissing: "Model not downloaded yet.",
   nmtWebgpuYes: "WebGPU is available on this device — NMT inference will use it.",
@@ -688,6 +715,11 @@ Object.assign(I18N.fr, {
   nmtApproxSize: "≈ {size} (q4), en cache sur cet appareil seulement",
   nmtOriginNote: "Le cache appartient à cette adresse web ({origin}) : un modèle téléchargé sur une autre adresse (ancien nom workers.dev, Muse…) n'est pas présent ici — re-télécharge-le sur cette adresse.",
   nmtTimeout: "Timeout premier token en WASM (ms) ; WebGPU premier token 2 s, génération jusqu'à 60 s, chargement du modèle séparé",
+  nmtBackend: "Backend NMT",
+  nmtBackendAuto: "Auto — WebGPU (device sûr, sans subgroups) ; WASM seulement si non contraint",
+  nmtBackendWebgpu: "WebGPU uniquement (device sûr, sans subgroups)",
+  nmtBackendWasm: "WASM CPU uniquement — repli explicite : lent, ≈1,4 Go de mémoire, une ligne à la fois",
+  nmtBackendWasmWarning: "WASM CPU sur téléphone : plusieurs dizaines de secondes par ligne et mémoire élevée. Une ligne à la fois ; la session est libérée après le diagnostic.",
   nmtConfidenceThreshold: "Seuil de confiance NMT (log-prob moyenne/token) — en dessous : confiance faible",
   nmtRuntimeMissing: "Modèle pas encore téléchargé.",
   nmtWebgpuYes: "WebGPU est disponible sur cet appareil — l'inférence NMT l'utilisera.",
@@ -714,6 +746,11 @@ Object.assign(I18N.zh, {
   nmtApproxSize: "約 {size}（q4），只快取喺呢部裝置",
   nmtOriginNote: "快取屬於呢個網址（{origin}）：喺其他網址（舊 workers.dev 名、Muse…）下載嘅模型唔會喺呢度出現——要喺呢個網址重新下載。",
   nmtTimeout: "WASM 首 token 超時（毫秒）；WebGPU 首 token 2 秒，生成最多 60 秒，模型載入分開計",
+  nmtBackend: "NMT 後端",
+  nmtBackendAuto: "自動 — WebGPU（安全 device，冇 subgroups）；非受限先用 WASM",
+  nmtBackendWebgpu: "只用 WebGPU（安全 device，冇 subgroups）",
+  nmtBackendWasm: "只用 WASM CPU — 明確後備：慢、約 1.4 GB 記憶體、逐行運行",
+  nmtBackendWasmWarning: "手機 WASM CPU：每行要幾十秒，記憶體用量高。逐行運行；診斷完會釋放 session。",
   nmtConfidenceThreshold: "NMT 信心門檻（每 token 平均 log-prob）——低過就信心低",
   nmtRuntimeMissing: "模型未下載。",
   nmtWebgpuYes: "呢部裝置有 WebGPU——NMT 推論會用佢。",
@@ -832,6 +869,7 @@ Object.assign(I18N.en, { showTrans: "Translation", showLineTrans: "Show translat
   toolWorking: "Working…", toolFailed: "AI unavailable right now — the offline result above still stands.",
   toolOfflineExact: "Preloaded sentence translation (offline)",
   toolOfflineWords: "Offline dictionary translation, word by word",
+  toolOfflineImproved: "Offline translation (translation memory / phrase table / improved rules)",
   toolCoverage: "{a}/{b} words recognised offline",
   toolUnknownWord: "not in the preloaded dictionary",
   toolCachedAi: "AI result kept on this device (offline reuse)",
@@ -874,6 +912,7 @@ Object.assign(I18N.fr, { showTrans: "Traduction", showLineTrans: "Afficher la tr
   toolWorking: "En cours…", toolFailed: "IA indisponible pour le moment — le résultat hors ligne ci-dessus reste valable.",
   toolOfflineExact: "Traduction de phrase préchargée (hors ligne)",
   toolOfflineWords: "Traduction dictionnaire hors ligne, mot à mot",
+  toolOfflineImproved: "Traduction hors ligne (translation memory / phrase table / règles améliorées)",
   toolCoverage: "{a}/{b} mots reconnus hors ligne",
   toolUnknownWord: "hors dictionnaire préchargé",
   toolCachedAi: "Résultat IA conservé sur cet appareil (réutilisable hors ligne)",
@@ -916,6 +955,7 @@ Object.assign(I18N.zh, { showTrans: "翻譯", showLineTrans: "顯示翻譯",
   toolWorking: "處理緊…", toolFailed: "AI 暫時用唔到 — 上面嘅離線結果仍然有效。",
   toolOfflineExact: "預載句子翻譯（離線）",
   toolOfflineWords: "離線字典翻譯，逐詞拆解",
+  toolOfflineImproved: "離線翻譯（翻譯記憶／短語表／改良規則）",
   toolCoverage: "離線認到 {a}/{b} 個詞",
   toolUnknownWord: "唔喺預載字典入面",
   toolCachedAi: "AI 結果已留喺呢部裝置（離線可用返）",
@@ -1996,14 +2036,14 @@ Object.assign(I18N.en, {
   nmtDiagHide: "Hide / show diagnostic",
   nmtDiagCurrentRun: "Current diagnostic run (5 excerpt lines, replayed at click)",
   nmtDiagNoCurrentRun: "No current diagnostic run yet: the history below may predate the model installation and is not a current result. Press the run button — the 5 lines are replayed now, on this device.",
-  nmtDiagRunSummary: "Run started {at} · {n}/5 lines · {p}/5 in [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagRunSummary: "Run started {at} · {n}/5 lines · {p}/5 really in [NMT] (TM/phrase table bypassed)",
   nmtDiagCriterionMet: "Criterion met (at least 4/5).",
   nmtDiagCriterionNotMet: "Criterion not met yet (at least 4/5 needed).",
   nmtDiagHistory: "Earlier trace history (not the current result)",
   nmtDiagHistoryNote: "Older lines, including any recorded before the model was installed. Shown for context only.",
   nmtDiagAutoAfterInstall: "Model installed — running the 5-line diagnostic now…",
   nmtDiagEnableToggle: "Model installed. Enable the NMT runtime toggle, save, then run the diagnostic to validate it.",
-  nmtDiagMobileWarning: "Phone / constrained memory: the 1.4 GB model can crash the tab. Prefer the light diagnostic (one line at a time, session freed between lines). Dictionaries are released before loading, generation is bounded, and without a real WebGPU adapter the model is not loaded into WASM memory.",
+  nmtDiagMobileWarning: "Phone / constrained memory: the 1.4 GB model can crash the tab. Prefer the light diagnostic (one line at a time, same session reused between lines, freed at the end or when leaving Admin). Dictionaries are released before loading, generation is bounded, WebGPU uses a safe device without subgroups, and WASM is used only if you choose it explicitly above.",
   nmtDiagLightTitle: "Light diagnostic — one line at a time (resumable)",
   nmtDiagLineBtn: "Line {n}",
   nmtDiagLineDone: "Line {n} ✓",
@@ -2013,7 +2053,12 @@ Object.assign(I18N.en, {
   nmtDiagBreadcrumbFailed: "The server did not confirm the crash-trace event, so the model was not loaded (a crash would leave no trace). Check the connection and retry.",
   nmtDiagAutoLight: "Model installed. On this phone, run the light diagnostic line by line below instead of all 5 at once.",
   nmtDiagBackend: "ONNX backend",
-  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU asyncify, safe device (no subgroups) / WASM CPU",
+  nmtDiagBuild: "App build (this device)",
+  nmtDiagBackendChoice: "Backend choice (saved)",
+  nmtDiagBackendMarked: "Backend marked failed on this device for this build — it will not be reloaded line after line. Switch backend above, or retry explicitly: {x}",
+  nmtDiagRetryBackend: "Retry backend anyway",
+  nmtDiagFreeSession: "Free NMT session",
   nmtDiagThreshold: "Confidence threshold (saved / default)",
   nmtDiagThresholdDiffers: "saved value differs from the default — change it in the NMT package options above if needed",
   nmtDiagBackendFailed: "NMT backend unavailable — diagnostic stopped at line {n}/5 instead of retrying every line. The exact error was written to Admin → Error logs: {x}",
@@ -2055,14 +2100,14 @@ Object.assign(I18N.fr, {
   nmtDiagHide: "Masquer / afficher le diagnostic",
   nmtDiagCurrentRun: "Run de diagnostic actuel (5 lignes de l'extrait, rejouées au clic)",
   nmtDiagNoCurrentRun: "Aucun run de diagnostic actuel pour l'instant : l'historique ci-dessous peut dater d'avant l'installation du modèle et n'est pas un résultat actuel. Appuie sur le bouton — les 5 lignes sont rejouées maintenant, sur cet appareil.",
-  nmtDiagRunSummary: "Run lancé le {at} · {n}/5 lignes · {p}/5 en [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagRunSummary: "Run lancé le {at} · {n}/5 lignes · {p}/5 réellement en [NMT] (TM/phrase table contournées)",
   nmtDiagCriterionMet: "Critère atteint (au moins 4/5).",
   nmtDiagCriterionNotMet: "Critère pas encore atteint (au moins 4/5 requis).",
   nmtDiagHistory: "Historique de trace antérieur (pas le résultat actuel)",
   nmtDiagHistoryNote: "Lignes plus anciennes, y compris celles enregistrées avant l'installation du modèle. Contexte seulement.",
   nmtDiagAutoAfterInstall: "Modèle installé — lancement du diagnostic sur les 5 lignes…",
   nmtDiagEnableToggle: "Modèle installé. Active le toggle runtime NMT, enregistre, puis lance le diagnostic pour le valider.",
-  nmtDiagMobileWarning: "Téléphone / mémoire contrainte : le modèle de 1,4 Go peut faire crasher l'onglet. Préfère le diagnostic allégé (une ligne à la fois, session libérée entre les lignes). Les dictionnaires sont libérés avant le chargement, la génération est bornée, et sans adaptateur WebGPU réel le modèle n'est pas chargé en mémoire WASM.",
+  nmtDiagMobileWarning: "Téléphone / mémoire contrainte : le modèle de 1,4 Go peut faire crasher l'onglet. Préfère le diagnostic allégé (une ligne à la fois, même session réutilisée entre les lignes, libérée à la fin ou en quittant l'Admin). Les dictionnaires sont libérés avant le chargement, la génération est bornée, WebGPU utilise un device sûr sans subgroups, et WASM n'est utilisé que si tu le choisis explicitement ci-dessus.",
   nmtDiagLightTitle: "Diagnostic allégé — une ligne à la fois (reprenable)",
   nmtDiagLineBtn: "Ligne {n}",
   nmtDiagLineDone: "Ligne {n} ✓",
@@ -2072,7 +2117,12 @@ Object.assign(I18N.fr, {
   nmtDiagBreadcrumbFailed: "Le serveur n'a pas confirmé l'événement de trace, donc le modèle n'a pas été chargé (un crash ne laisserait aucune trace). Vérifie la connexion et réessaie.",
   nmtDiagAutoLight: "Modèle installé. Sur ce téléphone, lance le diagnostic allégé ligne par ligne ci-dessous plutôt que les 5 d'un coup.",
   nmtDiagBackend: "Backend ONNX",
-  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU asyncify, device sûr (sans subgroups) / WASM CPU",
+  nmtDiagBuild: "Version de l'app (cet appareil)",
+  nmtDiagBackendChoice: "Choix de backend (sauvegardé)",
+  nmtDiagBackendMarked: "Backend marqué en échec sur cet appareil pour cette version — il ne sera pas rechargé ligne après ligne. Change de backend ci-dessus, ou réessaie explicitement : {x}",
+  nmtDiagRetryBackend: "Réessayer le backend quand même",
+  nmtDiagFreeSession: "Libérer la session NMT",
   nmtDiagThreshold: "Seuil de confiance (sauvegardé / défaut)",
   nmtDiagThresholdDiffers: "la valeur sauvegardée diffère du défaut — modifie-la dans les options du package NMT ci-dessus si besoin",
   nmtDiagBackendFailed: "Backend NMT indisponible — diagnostic arrêté à la ligne {n}/5 au lieu de réessayer chaque ligne. L'erreur exacte a été écrite dans Admin → Logs d'erreurs : {x}",
@@ -2114,14 +2164,14 @@ Object.assign(I18N.zh, {
   nmtDiagHide: "隱藏／顯示診斷",
   nmtDiagCurrentRun: "目前診斷運行（摘錄 5 行，撳掣時重播）",
   nmtDiagNoCurrentRun: "暫時未有目前診斷運行：下面嘅歷史可能早過模型安裝，唔係目前結果。撳運行掣——5 行會即刻喺呢部裝置重播。",
-  nmtDiagRunSummary: "運行開始 {at} · {n}/5 行 · {p}/5 係 [NMT]/[TRANSLATION_MEMORY]",
+  nmtDiagRunSummary: "運行開始 {at} · {n}/5 行 · {p}/5 真係 [NMT]（繞過 TM／短語表）",
   nmtDiagCriterionMet: "達到標準（至少 4/5）。",
   nmtDiagCriterionNotMet: "未達到標準（需要至少 4/5）。",
   nmtDiagHistory: "較早嘅追蹤歷史（唔係目前結果）",
   nmtDiagHistoryNote: "較舊嘅行，包括模型安裝之前記錄嘅。只作參考。",
   nmtDiagAutoAfterInstall: "模型已安裝——而家運行 5 行診斷…",
   nmtDiagEnableToggle: "模型已安裝。開啟 NMT runtime 開關、儲存，然後運行診斷驗證。",
-  nmtDiagMobileWarning: "手機／記憶體受限：1.4 GB 模型可能令分頁崩潰。建議用輕量診斷（逐行運行，行與行之間釋放 session）。載入前會釋放字典，生成有上限；如果冇真正嘅 WebGPU adapter，模型唔會載入 WASM 記憶體。",
+  nmtDiagMobileWarning: "手機／記憶體受限：1.4 GB 模型可能令分頁崩潰。建議用輕量診斷（逐行運行，行與行之間重用同一 session，完成或離開 Admin 時釋放）。載入前會釋放字典，生成有上限；WebGPU 用冇 subgroups 嘅安全 device；WASM 只會喺你上面明確揀咗先用。",
   nmtDiagLightTitle: "輕量診斷——逐行運行（可以續跑）",
   nmtDiagLineBtn: "第 {n} 行",
   nmtDiagLineDone: "第 {n} 行 ✓",
@@ -2131,7 +2181,12 @@ Object.assign(I18N.zh, {
   nmtDiagBreadcrumbFailed: "伺服器未確認崩潰追蹤事件，所以模型未載入（崩潰會冇任何記錄）。請檢查網絡再試。",
   nmtDiagAutoLight: "模型已安裝。喺呢部手機，請用下面嘅輕量診斷逐行運行，唔好一次過跑晒 5 行。",
   nmtDiagBackend: "ONNX 後端",
-  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU (asyncify)",
+  nmtDiagBackendValue: "ONNX Runtime Web 1.31.1 · WebGPU asyncify，安全 device（冇 subgroups）／ WASM CPU",
+  nmtDiagBuild: "App 版本（呢部裝置）",
+  nmtDiagBackendChoice: "後端選擇（已儲存）",
+  nmtDiagBackendMarked: "後端喺呢部裝置呢個版本已標記失敗——唔會逐行重新載入。喺上面轉後端，或者明確重試：{x}",
+  nmtDiagRetryBackend: "照樣重試後端",
+  nmtDiagFreeSession: "釋放 NMT session",
   nmtDiagThreshold: "信心門檻（已儲存／預設）",
   nmtDiagThresholdDiffers: "已儲存嘅值同預設唔同——需要嘅話喺上面 NMT 套件選項度改",
   nmtDiagBackendFailed: "NMT 後端無法使用——診斷喺第 {n}/5 行停止，唔會逐行重試。確切錯誤已寫入管理員 → 錯誤日誌：{x}",
@@ -2789,6 +2844,14 @@ function lyricsLabels(){
     editVocab:t("lyricsEditVocab"), addVocab:t("lyricsAddVocab"),
     removeVocab:t("lyricsRemoveVocab"),
     annotating:t("lyricsAdminAnnotating"),
+    regenProgress:function(done,total,stage){
+      return t("lyricsRegenProgress",{done:done,total:total,stage:stage});
+    },
+    regenStageOffline:t("lyricsRegenStageOffline"),
+    regenStageTranslation:t("lyricsRegenStageTranslation"),
+    regenCancel:t("lyricsRegenCancel"),
+    regenCancelled:t("lyricsRegenCancelled"),
+    regenPartial:function(n){ return t("lyricsRegenPartial",{n:n}); },
     saved:t("lyricsAdminSaved"),
     savedIncomplete:t("lyricsAdminNoAnnotation"),
     deleted:t("lyricsAdminDeleted"),
@@ -3955,6 +4018,11 @@ function showView(v){
     v="myspace"; renderMySpace();
   }
   view=v;
+  if(v!=="admin"){
+    /* A light diagnostic session kept warm between lines must
+       not stay resident (1.4 GB) while browsing elsewhere. */
+    try{ stopNmtWorker(); }catch(e){}
+  }
   document.body.classList.toggle("music-view-active",v==="music");
   /* Light startup: vocabulary, games and music render on first
      visit only, not at load — the lessons home stays the only
@@ -5751,18 +5819,20 @@ function renderVocab(){
    sub-theme). Same design language as Vocabulary: search bar,
    filter selects, count, cards; no explanatory blocks. English
    source text goes through data-tr like the lesson notes. */
-var grammarState={q:"",cefr:"",book:"",sort:"lesson"};
+var grammarState={q:"",cefr:"",sort:"order"};
 var cultureState={q:"",theme:"",subTheme:"",sort:"lesson"};
 function grammarItems(){
   var items=[],seen={};
   visibleLessons().forEach(function(i){
     var meta=DATA.lessons[i],L=LESSONS[i];
-    var base={lesson:i,book:meta.book,cefr:cefrForLesson(i),
-      searchText:lessonShort(i)+" "+bookTitle(meta.book)+" "+L.t+" "+L.e};
+    /* Grammar tab (Lam, 2027-01-02): no lesson title, no book,
+       no reference/link to the lesson — search covers only the
+       grammar heading + text. */
+    var base={lesson:-1,book:-1,cefr:cefrForLesson(i),searchText:""};
     var tn=TEACHER_NOTES[i];
     if(tn&&tn.grammar){
       items.push(Object.assign({},base,{
-        id:"g-teacher-"+i,title:L.t,text:tn.grammar,theme:"",subTheme:"",
+        id:"g-teacher-"+i,title:"",text:tn.grammar,theme:"",subTheme:"",
         order:i*10}));
       seen[tn.grammar]=1;
     }
@@ -5772,12 +5842,12 @@ function grammarItems(){
     (L.b||[]).forEach(function(b,bi){
       if(b[0]==="h") heading=b[1]||"";
       else if(b[0]==="n"){
-        var text=(b[1]||[]).join(" ");
+        var text=(b[1]||[]).join("\n\n");
         if(text&&!seen[text]
           &&/grammar|note|comment|pronunciation|affirmation/i.test(heading)){
           seen[text]=1;
           items.push(Object.assign({},base,{
-            id:"g-lesson-"+i+"-"+bi,title:heading||L.t,text:text,
+            id:"g-lesson-"+i+"-"+bi,title:heading||"",text:text,
             theme:"",subTheme:"",order:i*10+1+bi/100}));
         }
         heading="";
@@ -5833,14 +5903,12 @@ function studyCardHTML(item,kind){
   if(item.subTheme)
     badges+='<span class="tag" data-tr="'+esc(item.subTheme)+'">'
       +esc(item.subTheme)+"</span>";
-  /* Culture (Lam, 2027-01-01): never display the lesson title —
-     lesson-derived notes get no heading and the source line keeps
-     only book · volume · lesson number; the open-lesson button
-     stays. Grammar cards keep heading and full source. */
+  /* Culture (Lam, 2027-01-01): never display the lesson title.
+     Grammar (Lam, 2027-01-02): no lesson title, no book, no
+     source line and no open-lesson link at all. */
   var heading=studyCardHeading(item,kind);
-  var source=item.lesson>-1&&LESSONS[item.lesson]
-    ? '<p class="study-source">'+esc(lessonShort(item.lesson))
-      +(kind==="culture"?"":" · "+esc(LESSONS[item.lesson].t))+"</p>" : "";
+  var source=kind==="culture"&&item.lesson>-1&&LESSONS[item.lesson]
+    ? '<p class="study-source">'+esc(lessonShort(item.lesson))+"</p>" : "";
   var titleTr=item.admin?"":' data-tr="'+esc(heading)+'"';
   var textTr=item.admin?"":' data-tr="'+esc(item.text)+'"';
   /* Culture illustrations (Lam, 2027-01-01), generated like the
@@ -5864,7 +5932,7 @@ function studyCardHTML(item,kind){
     +(heading?'<h3 class="study-title"'+titleTr+">"+esc(heading)+"</h3>":"")
     +'<p class="study-text"'+textTr+">"+esc(item.text)+"</p>"
     +source
-    +(item.lesson>-1
+    +(kind==="culture"&&item.lesson>-1
       ? '<button type="button" class="toolbtn study-open" data-open-lesson="'
         +item.lesson+'">'+icon("book")+esc(t("openLessonBtn"))+"</button>"
       : "")
@@ -5915,16 +5983,10 @@ function renderGrammarShell(){
         return '<option value="'+l+'"'+(grammarState.cefr===l?" selected":"")
           +">"+l+" ("+cefrCounts[l]+")</option>";
       }).join("")+"</select></div>"
-    +'<div><label for="grammar-book">'+esc(t("book"))+'</label>'
-    +'<select id="grammar-book"><option value="">'+esc(t("allBooks"))+"</option>"
-    +bookSlots().map(function(b){
-        return '<option value="'+b+'"'+(grammarState.book===String(b)?" selected":"")
-          +">"+esc(bookTitle(b))+"</option>";
-      }).join("")+"</select></div>"
     +'<div><label for="grammar-sort">'+esc(t("sort"))+'</label>'
     +'<select id="grammar-sort">'
-    +[["lesson","sortLesson"],["cefr-asc","sortCefrAsc"],
-      ["cefr-desc","sortCefrDesc"],["title","sortTitle"]].map(function(p){
+    +[["order","sortDefault"],["cefr-asc","sortCefrAsc"],
+      ["cefr-desc","sortCefrDesc"]].map(function(p){
         return '<option value="'+p[0]+'"'+(grammarState.sort===p[0]?" selected":"")
           +">"+esc(t(p[1]))+"</option>";
       }).join("")+"</select></div></div>"
@@ -5932,7 +5994,7 @@ function renderGrammarShell(){
     +'<div id="grammar-results" class="study-grid" aria-live="polite"></div>'
     +"</section></div>";
   bindStudySearch("grammar-q",grammarState,renderGrammarList);
-  [["grammar-cefr","cefr"],["grammar-book","book"],["grammar-sort","sort"]]
+  [["grammar-cefr","cefr"],["grammar-sort","sort"]]
     .forEach(function(pair){
       $(pair[0]).addEventListener("change",function(){
         grammarState[pair[1]]=this.value; renderGrammarList();
@@ -5944,7 +6006,6 @@ function renderGrammarList(){
   var box=$("grammar-results"); if(!box) return;
   var items=filterStudyNotes(grammarItems(),{
     query:grammarState.q,cefr:grammarState.cefr,
-    book:grammarState.book===""?-1:+grammarState.book,
     sort:grammarState.sort});
   var count=$("grammar-count");
   if(count) count.textContent=fmt(items.length)+" "
@@ -7497,8 +7558,9 @@ function translateLyricsLine(line,target){
    [LOW_CONFIDENCE] with the source text. Stored confidence
    is exp(mean log-prob) in 0..1; the raw mean log-prob stays
    in provenance. */
-function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta){
-  var timeouts=nmtTimeouts(moduleSettings.nmt.timeoutMs,webGpuAvailable());
+function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta,extra){
+  var timeouts=nmtTimeouts(moduleSettings.nmt.timeoutMs,webGpuAvailable(),
+    moduleSettings.nmt.backend);
   try{
     recordNmtTrace({
       at:new Date().toISOString(),
@@ -7519,32 +7581,54 @@ function recordLineTrace(line,target,res,skipReason,nmtError,attempt,runMeta){
       device:attempt?attempt.device:null,
       nmt_skip_reason:skipReason||"",
       nmt_error:nmtError||"",
-      translation:String(res.translation||"")
+      translation:String(res.translation||""),
+      backend:(extra&&extra.backend)||moduleSettings.nmt.backend,
+      forced_nmt:!!(extra&&extra.forcedNmt)
     });
   }catch(e){ /* trace never blocks translation */ }
 }
 var nmtBackendFailureLogged="";
 async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
+  /* One pipeline everywhere (Lam, 2027-01-02): TRANSLATION_MEMORY
+     → NMT if available → PHRASE_TABLE / IMPROVED_RULES →
+     FALLBACK_DICT last. The diagnostic alone forces the NMT
+     step (forceNmt: TM / phrase table bypassed, sync result
+     kept only as the honest fallback) so its ≥4/5 criterion
+     measures real inference, never a memorised line. */
+  var forceNmt=!!(nmtOpts&&nmtOpts.forceNmt);
+  var traceExtra={backend:moduleSettings.nmt.backend,forcedNmt:forceNmt};
   var sync=translateLyricsLine(line,target);
-  if(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE"){
+  if(!forceNmt
+      &&(sync.path==="TRANSLATION_MEMORY"||sync.path==="PHRASE_TABLE")){
     recordLineTrace(line,target,sync,
       sync.path==="TRANSLATION_MEMORY"?"translation_memory":"phrase_table",
-      "",null,runMeta);
+      "",null,runMeta,traceExtra);
     return sync;
   }
   if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE){
-    recordLineTrace(line,target,sync,"runtime_disabled","",null,runMeta);
+    recordLineTrace(line,target,sync,"runtime_disabled","",null,runMeta,traceExtra);
     return sync;
   }
   var attempt=await translateWithNmt(line,target,{
     timeoutMs:moduleSettings.nmt.timeoutMs,
     confidenceThreshold:moduleSettings.nmt.confidenceThreshold,
     maxNewTokens:(nmtOpts&&nmtOpts.maxNewTokens)||0,
-    requireWebGpu:!!(nmtOpts&&nmtOpts.requireWebGpu)});
+    requireWebGpu:!!(nmtOpts&&nmtOpts.requireWebGpu),
+    backend:moduleSettings.nmt.backend});
   if(!attempt||!attempt.result){
     var err=(attempt&&attempt.error)||"not_installed";
     var fullErr=err+((attempt&&attempt.stack)?"\n"+attempt.stack:"");
     var backendFailure=isNmtBackendInitFailure(err);
+    if(backendFailure){
+      /* Mark this backend failed on this device/build: the
+         diagnostic stops here and later lines/runs report the
+         same reason instead of reloading the 1.4 GB session
+         (Lam, 2027-01-02: MatMulNBits pipeline failure repeated
+         on lines 2 and 3). */
+      recordNmtBackendFailure({backend:moduleSettings.nmt.backend,
+        buildVersion:APP_BUILD_VERSION,error:err,
+        runId:runMeta?runMeta.runId:""});
+    }
     if(backendFailure&&nmtBackendFailureLogged!==err){
       /* Backend init failure (Lam, 2027-01-02: webgpuInit):
          written once per page session to Admin → Error logs
@@ -7557,7 +7641,7 @@ async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
         await Promise.race([
           services.reportClientError({source:"nmt",level:"error",
             message:("NMT backend unavailable: "+err).slice(0,500),
-            code:"NMT_BACKEND_INIT_FAILED",page:view||"admin",
+            code:"NMT_BACKEND_FAILED",page:view||"admin",
             detail:fullErr.slice(0,1500)}),
           new Promise(function(resolve){ setTimeout(resolve,5000); })
         ]);
@@ -7568,7 +7652,7 @@ async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
         confidence:sync.confidence,elapsed_ms:0,downloaded_bytes:0},
       {nmt_error:err,nmt_skip_reason:classifyNmtSkipReason(err),
        backend_unavailable:backendFailure})});
-    recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt,runMeta);
+    recordLineTrace(line,target,res,classifyNmtSkipReason(err),fullErr,attempt,runMeta,traceExtra);
     return res;
   }
   var nmt=attempt.result;
@@ -7590,7 +7674,7 @@ async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
         nmt_skip_reason:"low_confidence_below_threshold"}});
     recordLineTrace(line,target,low,"low_confidence_below_threshold",
       "nmt confidence "+nmt.confidence+" < threshold "
-        +moduleSettings.nmt.confidenceThreshold,attempt,runMeta);
+        +moduleSettings.nmt.confidenceThreshold,attempt,runMeta,traceExtra);
     return low;
   }
   var ok=Object.assign({},sync,{translation:nmt.translation,path:"NMT",
@@ -7599,7 +7683,7 @@ async function translateLyricsLineAsync(line,target,runMeta,nmtOpts){
     provenance:{path:"NMT",model:nmt.model,confidence:nmt.confidence,
       elapsed_ms:nmt.elapsedMs,downloaded_bytes:nmt.downloadedBytes,
       device:nmt.device,device_errors:nmt.deviceErrors||[]}});
-  recordLineTrace(line,target,ok,"","",attempt,runMeta);
+  recordLineTrace(line,target,ok,"","",attempt,runMeta,traceExtra);
   return ok;
 }
 /* Translation-path codes (PHRASE_TABLE, IMPROVED_RULES,
@@ -7700,18 +7784,33 @@ function fillLyricsOffline(data){
     .join("\n");
   if(!text) return data;
   var lines=literaryCorrectLines(data.lines||[]);
-  /* Routing fix (2026-12-31): a stored/bundled annotation written
-     before the path trace existed — or by the word-by-word
-     fallback while "Improved" was enabled — used to win forever
-     at display, so the improved module never actually ran on
-     those songs ("Cold wind sullen heart blows", "Quarter I
-     soul"…). Such lines (no path, or [FALLBACK_DICT] while
-     improved is enabled, and not manually edited) are now
-     re-annotated by the improved pipeline at display; manual
-     edits and lines already carrying a real path are kept. */
+  /* Routing fix (2026-12-31, extended 2027-01-02): a stored/
+     bundled annotation written by an older/weaker pipeline
+     used to win forever at display, so the app showed old
+     word-by-word lines ("pair couple … also / all … meat
+     ache") while the diagnostic's fresh pipeline was readable.
+     A non-edited line is re-annotated at display when it has
+     no path, a fallback/low-confidence path, dictionary
+     residue, or when translation memory / the phrase table now
+     covers it exactly with a different translation. Manual
+     edits and stored NMT lines are kept (rank order in
+     lyrics-module.ts). */
+  var exactCover=function(l){
+    if(l.edited||l.path==="MANUAL"||l.path==="NMT") return false;
+    var hit=translationMemoryHit(l.chars,lang);
+    if(hit&&hit.translation&&hit.translation!==l.translation)
+      return true;
+    var dict=buildOfflineDict();
+    var exact=dict.sentences[lang]&&dict.sentences[lang][normChars(l.chars)];
+    return !!(exact&&exact.translation
+      &&exact.translation!==l.translation
+      &&translationPathRank(l.path)<30);
+  };
   var needsReannotate=lines.some(function(l){
-    return !l.edited&&(!l.path
-      ||(moduleSettings.improved.enabled&&l.path==="FALLBACK_DICT"));
+    return !l.edited&&l.path!=="MANUAL"&&(!l.path
+      ||l.path==="FALLBACK_DICT"||l.path==="LOW_CONFIDENCE"
+      ||hasDictionaryResidue(l.translation||"")
+      ||exactCover(l));
   });
   var complete=lines.length&&lines.filter(function(l){
     return l.jyut&&l.translation;
@@ -7727,8 +7826,7 @@ function fillLyricsOffline(data){
     var off=(ann.lines.length===lines.length?ann.lines[i]:null)
       ||byChars[l.chars];
     if(!off) return l;
-    var stale=!l.edited&&(!l.path
-      ||(moduleSettings.improved.enabled&&l.path==="FALLBACK_DICT"));
+    var stale=generatedLineReplacesStored(l,off);
     if(stale&&off.translation){
       return {chars:l.chars,jyut:l.jyut||off.jyut,
         translation:off.translation,note:l.note||off.note,
@@ -7789,39 +7887,66 @@ function reconcileLyricsData(videoId,res){
    only when the admin enabled it and the model is downloaded on
    this device, and only for lines neither covered by the
    translation memory / phrase table nor edited by hand. */
-async function annotateLyricsForSave(text){
+async function annotateLyricsForSave(text,opts){
+  opts=opts||{};
+  var onProgress=typeof opts.onProgress==="function"?opts.onProgress:null;
+  var signal=opts.signal||null;
+  var cancelled=function(){
+    var e=new Error("cancelled"); e.name="LyricsAnnotateCancelled";
+    return e;
+  };
+  var totalLines=lyricsTextLines(text).length;
+  var total=totalLines*3, done=0, failures=0;
+  var report=function(stage,lang){
+    if(onProgress) onProgress({done:done,total:total,stage:stage,
+      lang:lang,failures:failures});
+  };
   await ensureOfflineDicts();
+  if(signal&&signal.cancelled) throw cancelled();
   var annotations=offlineLyricsAnnotations(text);
-  if(!moduleSettings.nmt.enabled||!NMT_RUNTIME_AVAILABLE)
-    return annotations;
+  var nmtOn=moduleSettings.nmt.enabled&&NMT_RUNTIME_AVAILABLE;
   for(var li=0;li<3;li++){
     var l=["en","fr","zh"][li];
     var ann=annotations[l];
-    if(!ann||!ann.lines) continue;
-    for(var i=0;i<ann.lines.length;i++){
-      var line=ann.lines[i];
+    var lines=ann&&ann.lines?ann.lines:[];
+    for(var i=0;i<lines.length;i++){
+      if(signal&&signal.cancelled) throw cancelled();
+      var line=lines[i];
+      var needsNmt=nmtOn&&!line.edited&&line.path!=="MANUAL"
+        &&line.path!=="TRANSLATION_MEMORY"
+        &&line.path!=="PHRASE_TABLE"
+        &&/[\u3400-\u9fff\uf900-\ufaff]/.test(line.chars);
+      report(needsNmt?"translation":"offline",l);
       if(line.edited||line.path==="MANUAL"){
         recordLineTrace(line.chars,l,
           {path:"MANUAL",translation:line.translation,model:null,
            confidence:line.confidence,elapsedMs:0},
           "manual_edit","",null);
-        continue;
+      }else if(needsNmt){
+        try{
+          var res=await translateLyricsLineAsync(line.chars,l);
+          if(res.path==="NMT"||res.path==="LOW_CONFIDENCE"){
+            line.translation=res.translation;
+            line.path=res.path;
+            line.confidence=res.confidence;
+            line.lowConfidence=!!res.lowConfidence;
+            line.model=res.model||undefined;
+            line.elapsedMs=res.elapsedMs;
+            line.downloadedBytes=res.downloadedBytes;
+          }
+          if(res.provenance&&res.provenance.nmt_error) failures++;
+        }catch(e){
+          /* One line failing (backend, timeout) never blocks
+             the editor: keep the offline translation for that
+             line and continue; the final state says partial. */
+          failures++;
+        }
       }
-      if(line.path==="TRANSLATION_MEMORY"
-        ||line.path==="PHRASE_TABLE") continue;
-      if(!/[\u3400-\u9fff\uf900-\ufaff]/.test(line.chars)) continue;
-      var res=await translateLyricsLineAsync(line.chars,l);
-      if(res.path==="NMT"||res.path==="LOW_CONFIDENCE"){
-        line.translation=res.translation;
-        line.path=res.path;
-        line.confidence=res.confidence;
-        line.lowConfidence=!!res.lowConfidence;
-        line.model=res.model||undefined;
-        line.elapsedMs=res.elapsedMs;
-        line.downloadedBytes=res.downloadedBytes;
-      }
+      done++;
+      report(needsNmt?"translation":"offline",l);
     }
   }
+  if(signal&&signal.cancelled) throw cancelled();
   return annotations;
 }
 /* Editor load: the saved row is the truth (exists / deleted /
@@ -7888,6 +8013,15 @@ function mountLyricsEditor(container,song,opts){
       return services.adminDeleteSongLyrics(videoId);
     },
     toast:toast,
+    onEvent:function(event){
+      /* Dedicated lyrics source in Admin → Error logs; title /
+         videoId only, never lyrics content. */
+      try{
+        services.reportClientError({source:"lyrics",
+          level:event.level,message:event.message,
+          code:event.code,page:"admin",detail:event.detail});
+      }catch(e){}
+    },
     onDraftChange:function(draft){
       lyricsDraft=draft.dirty?draft:null;
     }
@@ -8037,6 +8171,14 @@ function renderTools(){
   });
   var trInput=$("tool-tr-input"),trLang=$("tool-tr-lang"),
     trBtn=$("tool-tr-btn"),trAiBtn=$("tool-tr-ai");
+  /* Same pipeline as lyrics/diagnostic (Lam, 2027-01-02): the
+     tool used to call the old word-by-word translateOffline
+     directly, so it showed "also / all", "meat ache" gibberish
+     for lines the phrase table / improved rules cover. Now:
+     TRANSLATION_MEMORY → PHRASE_TABLE / IMPROVED_RULES →
+     FALLBACK_DICT last, instantly while typing; NMT (when the
+     admin enabled it and the model is on this device) only on
+     the explicit Translate click, never per keystroke. */
   function paintOfflineTr(){
     toolState.trInput=trInput.value;
     toolState.trLang=trLang.value;
@@ -8044,21 +8186,28 @@ function renderTools(){
     var aiOut=$("tool-tr-ai-output"); if(aiOut) aiOut.innerHTML="";
     var out=$("tool-tr-output"); if(!out) return;
     if(!trInput.value.trim()){ toolState.trOffline=null; out.innerHTML=""; return; }
-    var res=translateOffline(trInput.value.trim(),trLang.value);
+    var text=trInput.value.trim();
+    var res=translateLyricsLine(text,trLang.value);
+    res.jyutping=charsToJyutping(text).plain;
     toolState.trOffline=res;
+    var label=res.path==="TRANSLATION_MEMORY"||res.path==="PHRASE_TABLE"
+      ?"toolOfflineExact"
+      :res.path==="FALLBACK_DICT"?"toolOfflineWords":"toolOfflineImproved";
     out.innerHTML='<div class="tool-result">'
-      +'<p class="sub">'+esc(t(res.exact?"toolOfflineExact":"toolOfflineWords"))
-      +translationPathBadge(res.exact?"PHRASE_TABLE":"FALLBACK_DICT")
+      +'<p class="sub">'+esc(t(label))
       +" · "+esc(t("toolCoverage",{a:res.known,b:res.total}))+"</p>"
       +'<div class="tool-translation">'+esc(res.translation)+"</div>"
       +(res.jyutping?'<div class="tool-jyut-plain">'+esc(res.jyutping)+"</div>":"")
       +(res.note?'<p class="tnote"><b>'+esc(t("teacherNote"))+(lang==="fr"?" :":":")
         +"</b> "+esc(res.note)+"</p>":"")
-      +(!res.exact&&res.tokens.length
+      +(!res.exact&&res.tokens&&res.tokens.length
         ?'<div class="tool-breakdown">'+res.tokens.map(function(tok){
+            var jyut=tok.jyut
+              ?(Array.isArray(tok.jyut)?tok.jyut.map(supTones).join(" "):tok.jyut)
+              :"";
             return '<span class="tool-word'+(tok.known?"":" unknown")+'">'
               +'<span class="zh">'+esc(tok.chars)+"</span>"
-              +(tok.jyut?'<span class="tool-token-jyut">'+esc(tok.jyut)+"</span>":"")
+              +(jyut?'<span class="tool-token-jyut">'+esc(jyut)+"</span>":"")
               +'<span class="tool-word-gloss">'
               +esc(tok.known?tok.gloss:t("toolUnknownWord"))+"</span></span>";
           }).join("")+"</div>"
@@ -8067,7 +8216,31 @@ function renderTools(){
   }
   trInput.addEventListener("input",paintOfflineTr);
   trLang.addEventListener("change",paintOfflineTr);
-  if(trBtn) trBtn.addEventListener("click",paintOfflineTr);
+  if(trBtn) trBtn.addEventListener("click",function(){
+    paintOfflineTr();
+    var text=trInput.value.trim();
+    if(!text||!moduleSettings.nmt.enabled) return;
+    var sync=toolState.trOffline;
+    if(sync&&(sync.path==="TRANSLATION_MEMORY"
+        ||sync.path==="PHRASE_TABLE")) return;
+    trBtn.disabled=true;
+    translateLyricsLineAsync(text,trLang.value,null,{
+      maxNewTokens:96,
+      requireWebGpu:nmtDiagRisk().constrained
+        &&moduleSettings.nmt.backend!=="wasm"
+    }).then(function(res){
+      trBtn.disabled=false;
+      if(trInput.value.trim()!==text) return;
+      if(res&&res.path==="NMT"&&res.translation){
+        toolState.trOffline=res;
+        var out=$("tool-tr-output");
+        if(out) out.innerHTML='<div class="tool-result">'
+          +'<div class="tool-translation">'+esc(res.translation)+"</div>"
+          +'<div class="tool-jyut-plain">'
+          +esc(charsToJyutping(text).plain)+"</div></div>";
+      }
+    }).catch(function(){ trBtn.disabled=false; });
+  });
   paintOfflineTr();
   /* Load the big offline translation dictionary (cc-cedict) in the
      background when the Tools open, then repaint both tools with
@@ -9876,7 +10049,7 @@ function lessonNoteItems(lessonIndex){
   (L.b||[]).forEach(function(b,bi){
     if(b[0]==="h") heading=b[1]||"";
     else if(b[0]==="n"){
-      items.push({id:"orig:"+bi,title:heading,text:(b[1]||[]).join(" ")});
+      items.push({id:"orig:"+bi,title:heading,text:(b[1]||[]).join("\n\n")});
       heading="";
     }
   });
@@ -14126,6 +14299,18 @@ function packagesAdminHTML(){
       +'<label>'+esc(t("nmtConfidenceThreshold"))
       +'<input type="number" min="-6" max="0" step="0.1" data-pkg-opt="nmtConfidenceThreshold" value="'
       +draft.nmt.confidenceThreshold+'"></label>'
+      +'<label>'+esc(t("nmtBackend"))
+      +'<select data-pkg-opt="nmtBackend">'
+      +[["auto","nmtBackendAuto"],["webgpu","nmtBackendWebgpu"],
+        ["wasm","nmtBackendWasm"]].map(function(pair){
+          return '<option value="'+pair[0]+'"'
+            +((draft.nmt.backend||"auto")===pair[0]?" selected":"")
+            +">"+esc(t(pair[1]))+"</option>";
+        }).join("")
+      +"</select></label>"
+      +(draft.nmt.backend==="wasm"
+        ?'<p class="sub" role="alert">⚠ '
+          +esc(t("nmtBackendWasmWarning"))+"</p>":"")
       +"</div>";
     if(id==="nmtHyMt"||id==="nmtTokenizer"){
       var modelId=id==="nmtHyMt"?"hyMt":"tokenizer";
@@ -14226,7 +14411,11 @@ function packagesAdminHTML(){
     +'<button type="button" class="btn light" id="nmt-diag-download">'
     +esc(t("nmtDiagDownload"))+"</button>"
     +'<button type="button" class="btn light" id="nmt-diag-clear">'
-    +esc(t("nmtDiagClearTrace"))+"</button></div>"
+    +esc(t("nmtDiagClearTrace"))+"</button>"
+    +'<button type="button" class="btn light" id="nmt-diag-retry-backend">'
+    +esc(t("nmtDiagRetryBackend"))+"</button>"
+    +'<button type="button" class="btn light" id="nmt-diag-free-session">'
+    +esc(t("nmtDiagFreeSession"))+"</button></div>"
     +'<p class="sub" id="nmt-diag-status" role="status">'
     +esc(adminState.nmtDiagStatus||"")+"</p>"
     +'<div id="nmt-diag-trace"></div></details>'
@@ -14314,7 +14503,17 @@ function culturalNotesAdminHTML(){
   return html;
 }
 function applyModuleSettings(settings,keepDraft){
+  var previousBackend=moduleSettings&&moduleSettings.nmt
+    ?moduleSettings.nmt.backend:null;
   moduleSettings=normalizeModuleSettings(settings);
+  if(previousBackend&&previousBackend!==moduleSettings.nmt.backend){
+    /* Backend choice changed: the remembered failure and any
+       resident session belong to the old backend. */
+    clearNmtBackendFailure();
+    resetNmtLoadFailure();
+    nmtBackendFailureLogged="";
+    try{ stopNmtWorker(); }catch(e){}
+  }
   writeModuleSettingsMirror(moduleSettings);
   if(!keepDraft)
     adminState.pkgDraft=JSON.parse(JSON.stringify(moduleSettings));
@@ -14349,6 +14548,8 @@ function collectPackageDraft(){
   if(nmtTimeout) draft.nmt.timeoutMs=Number(nmtTimeout.value)||10000;
   var nmtConf=opt("nmtConfidenceThreshold");
   if(nmtConf) draft.nmt.confidenceThreshold=Number(nmtConf.value);
+  var nmtBackend=opt("nmtBackend");
+  if(nmtBackend) draft.nmt.backend=nmtBackend.value;
   if(!draft.translationMemory) draft.translationMemory={enabled:true};
   adminState.pkgDraft=normalizeModuleSettings(draft);
   return adminState.pkgDraft;
@@ -14423,7 +14624,18 @@ function nmtDiagStateHTML(state){
       +esc(label)+'</b></span><span>'+value+"</span></div>";
   };
   var model=state.model, tok=state.tokenizer;
+  var marker=loadNmtBackendFailure();
+  var markerApplies=nmtBackendFailureApplies(marker,
+    moduleSettings.nmt.backend,APP_BUILD_VERSION);
   return '<div class="admin-list">'
+    +row(t("nmtDiagBuild"),esc(APP_BUILD_VERSION))
+    +row(t("nmtDiagBackendChoice"),
+      esc(t(moduleSettings.nmt.backend==="wasm"?"nmtBackendWasm"
+        :moduleSettings.nmt.backend==="webgpu"?"nmtBackendWebgpu"
+        :"nmtBackendAuto")))
+    +(markerApplies
+      ?'<p class="sub" role="alert">⚠ '
+        +esc(t("nmtDiagBackendMarked",{x:marker.error}))+"</p>":"")
     +row(t("nmtDiagToggle"),yn(state.runtimeEnabled))
     +row(t("nmtDiagMirror"),
       state.runtimeEnabledMirror===null?"—":yn(state.runtimeEnabledMirror))
@@ -14663,6 +14875,8 @@ async function refreshNmtDiagnostic(){
     ||{state:"not_installed",missingFiles:[],error:""};
   var mirror=readModuleSettingsMirror();
   var state={
+    buildVersion:APP_BUILD_VERSION,
+    backend:moduleSettings.nmt.backend,
     runtimeEnabled:!!moduleSettings.nmt.enabled,
     runtimeEnabledMirror:mirror&&mirror.nmt
       ?!!mirror.nmt.enabled:null,
@@ -14683,16 +14897,19 @@ async function refreshNmtDiagnostic(){
   return state;
 }
 /* The diagnostic REPLAYS excerpt lines now, at click time,
-   through the real pipeline — it never merely re-exports
-   history. Full mode: all 5 lines strictly in sequence.
+   forcing the NMT path on every line (TM / phrase table
+   bypassed) so the ≥4/5 criterion measures real inference.
+   Full mode: all 5 lines strictly in sequence, one session.
    Light mode (mobile guardrail): ONE line per click, same run
-   id resumed across clicks/reloads, worker terminated after
-   the line so the 1.4 GB session is freed between lines.
-   Before every line: progress persisted locally AND a server
-   breadcrumb awaited, so a crash leaves both traces. Memory:
-   dictionaries released before loading, generation bounded to
-   96 tokens, WebGPU required on constrained devices (no WASM
-   heap load), worker terminated at the end of the run. */
+   id resumed across clicks/reloads, and the SAME session is
+   reused between lines of the run — reloading 1.4 GB per line
+   was itself a crash peak (line 2, 2027-01-02). The session
+   is freed when the run completes/fails, when the admin
+   leaves Admin, or via the Free-session button. A backend
+   marked failed on this device/build is not reloaded at all:
+   switch backend or use the explicit retry button. Before
+   every line: progress persisted locally AND a server
+   breadcrumb awaited, so a crash leaves both traces. */
 async function runNmtExcerptDiagnostic(trigger,opts){
   if(adminState.nmtDiagRunning) return null;
   opts=opts||{};
@@ -14702,7 +14919,23 @@ async function runNmtExcerptDiagnostic(trigger,opts){
   if(btn){ btn.disabled=true; btn.textContent=t("nmtDiagRunning"); }
   paintNmtDiagLightButtons();
   var runMeta=null, completed=0, error="", cedictWasLoaded=false;
-  var breadcrumbFailed=false;
+  var breadcrumbFailed=false, keepSession=false;
+  var marker=loadNmtBackendFailure();
+  if(!opts.retryBackend&&nmtBackendFailureApplies(marker,
+      moduleSettings.nmt.backend,APP_BUILD_VERSION)){
+    adminState.nmtDiagRunning=false;
+    adminState.nmtDiagStatus=t("nmtDiagBackendMarked",{x:marker.error});
+    if(statusEl) statusEl.textContent=adminState.nmtDiagStatus;
+    if(btn){ btn.disabled=false; btn.textContent=t("nmtDiagRunExcerpt"); }
+    paintNmtDiagLightButtons();
+    return null;
+  }
+  if(opts.retryBackend){
+    clearNmtBackendFailure();
+    resetNmtLoadFailure();
+    nmtBackendFailureLogged="";
+    try{ stopNmtWorker(); }catch(e){}
+  }
   var startIndex=0, endIndex=NMT_EXCERPT_LINES.length;
   try{
     var probe=await probeWebGpu();
@@ -14741,17 +14974,19 @@ async function runNmtExcerptDiagnostic(trigger,opts){
         +" mobile="+risk.mobile+" constrained="+risk.constrained
         +" reasons="+risk.reasons.join(",")
         +" webgpu_adapter="+!!probe.adapter
+        +" backend="+moduleSettings.nmt.backend
+        +" build="+APP_BUILD_VERSION
+        +" forced_nmt=1"
         +" trigger="+(trigger||"button"),true);
     if(!startedAck){
       breadcrumbFailed=true;
       throw new Error(t("nmtDiagBreadcrumbFailed"));
     }
     cedictWasLoaded=await releaseDictsForNmt();
-    /* Explicit admin run = one fresh backend attempt, even if
-       an earlier line in this page session already failed to
-       load (the worker was terminated at the end of that run). */
-    resetNmtLoadFailure();
-    nmtBackendFailureLogged="";
+    /* In-memory failure memory only: the per-device marker
+       above already decided whether this run may attempt the
+       backend at all. The worker/session is NOT terminated
+       between light lines (reuse, see header). */
     for(var i=startIndex;i<endIndex;i++){
       var line=NMT_EXCERPT_LINES[i];
       runMeta=updateNmtDiagnosticRunProgress(runMeta,
@@ -14768,8 +15003,10 @@ async function runNmtExcerptDiagnostic(trigger,opts){
         t("nmtDiagRunning")+" "+(i+1)+"/"
         +NMT_EXCERPT_LINES.length+" "+line.source;
       var lineRes=await translateLyricsLineAsync(line.source,line.target,runMeta,{
-        maxNewTokens:96,
-        requireWebGpu:risk.constrained});
+        maxNewTokens:moduleSettings.nmt.backend==="wasm"?64:96,
+        forceNmt:true,
+        requireWebGpu:risk.constrained
+          &&moduleSettings.nmt.backend!=="wasm"});
       completed++;
       runMeta=updateNmtDiagnosticRunProgress(runMeta,
         {currentLine:0,completedLines:completed});
@@ -14795,10 +15032,13 @@ async function runNmtExcerptDiagnostic(trigger,opts){
     adminState.nmtDiagStatus=error;
     if(statusEl) statusEl.textContent=error;
   }finally{
-    /* Free the session (and its 1.4 GB) as soon as the run or
-       the single light line is done — never keep it resident
-       while browsing on a phone. */
-    try{ stopNmtWorker(); }catch(e){}
+    /* Light run paused between lines: keep the one session
+       warm for the next line (no 1.4 GB reload peak); it is
+       freed on completion/failure, on leaving Admin, or via
+       the Free-session button. Every other outcome frees it
+       immediately. */
+    keepSession=light&&!error&&completed<NMT_EXCERPT_LINES.length;
+    if(!keepSession){ try{ stopNmtWorker(); }catch(e){} }
     if(runMeta){
       if((!error||breadcrumbFailed)
           &&completed<NMT_EXCERPT_LINES.length
@@ -14823,7 +15063,9 @@ async function runNmtExcerptDiagnostic(trigger,opts){
     adminState.nmtDiagRunning=false;
     if(btn){ btn.disabled=false; btn.textContent=t("nmtDiagRunExcerpt"); }
     await refreshNmtDiagnostic();
-    if(cedictWasLoaded) ensureOfflineDicts();
+    /* Do not reload dictionaries next to a session kept warm
+       between light lines; they reload when it is freed. */
+    if(cedictWasLoaded&&!keepSession) ensureOfflineDicts();
   }
   return runMeta;
 }
@@ -14900,6 +15142,7 @@ async function runNmtValidation(){
          1.4 GB session); normal lines keep the admin timeout. */
       var attempt=await translateWithNmt(testCase.source,testCase.target,{
         timeoutMs:180000,
+        backend:moduleSettings.nmt.backend,
         confidenceThreshold:moduleSettings.nmt.confidenceThreshold});
       if(attempt&&attempt.result
           &&attempt.result.confidence>=moduleSettings.nmt.confidenceThreshold){
@@ -15019,9 +15262,23 @@ function bindPackagesAdmin(){
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(url); },4000);
   });
+  var diagRetry=$("nmt-diag-retry-backend");
+  if(diagRetry) diagRetry.addEventListener("click",function(){
+    collectPackageDraft();
+    runNmtExcerptDiagnostic("retry",{retryBackend:true,
+      light:nmtDiagRisk().recommendLight});
+  });
+  var diagFree=$("nmt-diag-free-session");
+  if(diagFree) diagFree.addEventListener("click",function(){
+    try{ stopNmtWorker(); }catch(e){}
+    var st=$("nmt-diag-status");
+    if(st) st.textContent=t("nmtDiagFreeSession")+" ✓";
+  });
   var diagClear=$("nmt-diag-clear");
   if(diagClear) diagClear.addEventListener("click",function(){
     clearNmtTrace();
+    clearNmtBackendFailure();
+    resetNmtLoadFailure();
     var traceBox=$("nmt-diag-trace");
     if(traceBox) traceBox.innerHTML=nmtDiagTraceHTML();
   });
@@ -15833,7 +16090,7 @@ function loadAdminLyrics(){
 function errorLogSourceLabel(source){
   return t({server:"logsSourceServer",client:"logsSourceClient",
     auth:"logsSourceAuth",email:"logsSourceEmail",nmt:"logsSourceNmt",
-    playlist:"logsSourcePlaylist"}[source]||"logsSourceServer");
+    playlist:"logsSourcePlaylist",lyrics:"logsSourceLyrics"}[source]||"logsSourceServer");
 }
 function errorLogLevelLabel(level){
   return t({info:"logsLevelInfo",warn:"logsLevelWarn",
@@ -15884,7 +16141,7 @@ function loadAdminErrorLogs(){
     +options([["all","logsAllSources"],["server","logsSourceServer"],
       ["client","logsSourceClient"],["auth","logsSourceAuth"],
       ["email","logsSourceEmail"],["nmt","logsSourceNmt"],
-      ["playlist","logsSourcePlaylist"]],adminState.logsSource)
+      ["playlist","logsSourcePlaylist"],["lyrics","logsSourceLyrics"]],adminState.logsSource)
     +"</select></label>"
     +'<label>'+esc(t("logsLevel"))
     +'<select id="admin-logs-level" aria-label="'+esc(t("logsLevel"))+'">'

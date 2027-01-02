@@ -47,6 +47,71 @@ async function cachedJson(cacheName, url) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+/* WebGPU device without the "subgroups" feature.
+ *
+ * Lam's S23 Ultra (Adreno 740, Dawn over Vulkan) created the
+ * WebGPU session fine, then failed at the first MatMulNBits
+ * dispatch: "CreateComputePipelines failed with
+ * VK_ERROR_UNKNOWN" (2027-01-02 light diagnostic, lines 2-3).
+ * ORT 1.31.1's MatMulNBits wide-tile kernel uses subgroup
+ * shuffles when the device exposes "subgroups", and Adreno
+ * drivers are documented to reject/miscompile such shaders
+ * (Chromium Adreno 7xx createComputePipeline VK_ERROR_UNKNOWN;
+ * subgroupShuffle breakage on Adreno). ORT Web 1.31.1 has no
+ * disableFeatures EP option, but it accepts a caller-provided
+ * GPUDevice in the WebGPU EP options — so we request the
+ * device ourselves, with every adapter feature EXCEPT
+ * subgroups (and subgroup-size-control), and the adapter's
+ * real limits, forcing ORT onto its non-subgroup MatMulNBits
+ * kernel. The q4 model is fp32-activation, so shader-f16 is
+ * kept only if the adapter offers it; nothing here changes
+ * the model or its maths. */
+async function createSafeWebGpuDevice() {
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) return null;
+  const requiredFeatures = [];
+  for (const feature of adapter.features) {
+    if (feature === "subgroups" || feature === "subgroup-size-control")
+      continue;
+    requiredFeatures.push(feature);
+  }
+  const limitNames = [
+    "maxTextureDimension1D", "maxTextureDimension2D",
+    "maxTextureDimension3D", "maxTextureArrayLayers",
+    "maxBindGroups", "maxBindingsPerBindGroup",
+    "maxDynamicUniformBuffersPerPipelineLayout",
+    "maxDynamicStorageBuffersPerPipelineLayout",
+    "maxSampledTexturesPerShaderStage",
+    "maxSamplersPerShaderStage",
+    "maxStorageBuffersPerShaderStage",
+    "maxStorageTexturesPerShaderStage",
+    "maxUniformBuffersPerShaderStage",
+    "maxUniformBufferBindingSize",
+    "maxStorageBufferBindingSize",
+    "minUniformBufferOffsetAlignment",
+    "minStorageBufferOffsetAlignment",
+    "maxVertexBuffers", "maxBufferSize",
+    "maxVertexAttributes", "maxVertexBufferArrayStride",
+    "maxInterStageShaderVariables",
+    "maxColorAttachments", "maxColorAttachmentBytesPerSample",
+    "maxComputeWorkgroupStorageSize",
+    "maxComputeInvocationsPerWorkgroup",
+    "maxComputeWorkgroupSizeX", "maxComputeWorkgroupSizeY",
+    "maxComputeWorkgroupSizeZ", "maxComputeWorkgroupsPerDimension",
+  ];
+  const requiredLimits = {};
+  for (const name of limitNames) {
+    const value = adapter.limits ? adapter.limits[name] : undefined;
+    if (typeof value === "number" && value > 0)
+      requiredLimits[name] = value;
+  }
+  const device = await adapter.requestDevice({
+    requiredFeatures,
+    requiredLimits,
+  });
+  return { adapter, device, requiredFeatures };
+}
+
 async function loadRuntime(msg) {
   if (runtime) return runtime;
   const [ort, tokenizers] = await Promise.all([
@@ -61,7 +126,14 @@ async function loadRuntime(msg) {
      with "no available backend found" on every line even with
      the model installed and a WebGPU adapter present. */
   ort.env.wasm.wasmPaths = { wasm: msg.wasmUrl };
-  ort.env.wasm.numThreads = 1;
+  /* CPU WASM threads need SharedArrayBuffer (cross-origin
+     isolation); without it ORT stays single-threaded. Cap at
+     4 when available: more threads than that only add memory
+     next to the 1.4 GB weights on a phone. */
+  ort.env.wasm.numThreads =
+    typeof crossOriginIsolated !== "undefined" && crossOriginIsolated
+      ? Math.min(4, navigator.hardwareConcurrency || 1)
+      : 1;
   /* Sequential loads, smallest first, the 1.4 GB external data
      LAST and only for the session creation: the old Promise.all
      held tokenizer JSON + graph + 1.4 GB weights in the JS heap
@@ -78,57 +150,89 @@ async function loadRuntime(msg) {
   let externalData = await cachedBytes(
     msg.cacheName, msg.files.externalData);
   const downloadedBytes = modelBytes.byteLength + externalData.byteLength;
+  const backend = msg.backend === "webgpu" || msg.backend === "wasm"
+    ? msg.backend : "auto";
   const options = (providers) => ({
     executionProviders: providers,
     externalData: [{ path: "model_q4.onnx_data", data: externalData }],
     /* Do not retain CPU arenas / memory patterns next to the
-       weights on a phone. */
+       weights on a phone; sequential execution (one line, one
+       node stream) and basic graph optimisation only — the
+       extended fusions are extra shader variants the Adreno
+       driver does not need to compile. */
     enableCpuMemArena: false,
     enableMemPattern: false,
+    executionMode: "sequential",
+    graphOptimizationLevel: "basic",
   });
   let session = null;
   let device = "wasm";
   const errors = [];
-  /* Explicit WebGPU error handling: no navigator.gpu, no
-     adapter, or a throwing adapter request all fall back to
-     WASM with the reason recorded (deviceErrors), never a
-     crash. A WebGPU session failure does the same — except
-     when the caller requires WebGPU (mobile diagnostic): then
-     loading 1.4 GB into the WASM heap is refused outright
-     with a clear error instead of crashing the tab. */
+  /* Backend selection (admin choice, 2027-01-02):
+     - "wasm": explicit CPU fallback, even on a phone. Slow
+       (single-thread without cross-origin isolation) and the
+       1.4 GB weights live in the WASM heap, but bounded: one
+       line at a time, generation capped by the caller.
+     - "webgpu": WebGPU only, safe device (no subgroups).
+     - "auto": WebGPU safe device first; WASM only when the
+       caller did not require WebGPU (unconstrained device).
+       On a constrained phone auto never silently loads the
+       model into WASM memory — the admin picks "wasm"
+       explicitly if WebGPU is impossible on that GPU. */
   let webgpuUsable = false;
-  if (typeof navigator === "undefined" || !("gpu" in navigator)) {
-    errors.push("webgpu: not available (navigator.gpu missing)");
-  } else {
-    try {
-      const adapter = navigator.gpu.requestAdapter
-        ? await navigator.gpu.requestAdapter()
-        : null;
-      if (adapter) webgpuUsable = true;
-      else errors.push("webgpu: no GPU adapter");
-    } catch (error) {
-      errors.push("webgpu: adapter request failed (" +
-        String((error && error.message) || error) + ")");
+  let safeDevice = null;
+  if (backend !== "wasm") {
+    if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+      errors.push("webgpu: not available (navigator.gpu missing)");
+    } else {
+      try {
+        safeDevice = await createSafeWebGpuDevice();
+        if (safeDevice) webgpuUsable = true;
+        else errors.push("webgpu: no GPU adapter");
+      } catch (error) {
+        errors.push("webgpu: safe device request failed (" +
+          String((error && error.message) || error) + ")");
+      }
     }
   }
-  if (msg.requireWebGpu && !webgpuUsable) {
+  const webgpuOnly = backend === "webgpu" || !!msg.requireWebGpu;
+  if (backend !== "wasm" && webgpuOnly && !webgpuUsable) {
     modelBytes = null;
     externalData = null;
     throw new Error(
       "webgpu_required: no WebGPU adapter on this device; " +
       "refusing to load the 1.4 GB model into WASM memory on " +
-      "mobile (" + errors.join("; ") + ")");
+      "mobile (" + errors.join("; ") +
+      "). Choose the WASM backend explicitly in Admin → " +
+      "Packages if you want the bounded CPU fallback.");
   }
-  const attempts = webgpuUsable
-    ? (msg.requireWebGpu ? [["webgpu"]] : [["webgpu"], ["wasm"]])
-    : [["wasm"]];
+  const webgpuProvider = () => ({
+    name: "webgpu",
+    device: safeDevice.device,
+    /* Basic validation (not full): full Dawn validation is
+       extra shader transforms on a driver that already
+       rejects pipelines; basic keeps real error reporting. */
+    validationMode: "basic",
+    /* Do not retain freed GPU buffers in ORT's caches next to
+       the 1.4 GB session on a phone. */
+    storageBufferCacheMode: "disabled",
+    uniformBufferCacheMode: "disabled",
+    queryResolveBufferCacheMode: "disabled",
+    defaultBufferCacheMode: "disabled",
+  });
+  const attempts = backend === "wasm"
+    ? [["wasm"]]
+    : webgpuUsable
+      ? (webgpuOnly ? [[webgpuProvider()]] : [[webgpuProvider()], ["wasm"]])
+      : [["wasm"]];
   for (const providers of attempts) {
     try {
       session = await ort.InferenceSession.create(modelBytes, options(providers));
-      device = providers[0] === "webgpu" ? "webgpu" : "wasm";
+      device = providers[0] === "wasm" ? "wasm" : "webgpu";
       break;
     } catch (error) {
-      errors.push(providers[0] + ": " + String((error && error.message) || error));
+      const name = providers[0] === "wasm" ? "wasm" : "webgpu";
+      errors.push(name + ": " + String((error && error.message) || error));
     }
   }
   /* Session owns its weights now (GPU buffers / WASM heap):
@@ -143,6 +247,8 @@ async function loadRuntime(msg) {
     device,
     deviceErrors: errors,
     downloadedBytes,
+    backend,
+    webgpuFeatures: safeDevice ? safeDevice.requiredFeatures : [],
   };
   return runtime;
 }
@@ -174,8 +280,8 @@ async function generate(msg) {
     throw wrapped;
   }
   const loadMs = Date.now() - started;
-  const { ort, tokenizer, session, device, deviceErrors, downloadedBytes } =
-    loaded;
+  const { ort, tokenizer, session, device, deviceErrors, downloadedBytes,
+    backend, webgpuFeatures } = loaded;
   self.postMessage({
     type: "progress", id: msg.id, phase: "ready",
     loadMs, device, warm,
@@ -302,6 +408,8 @@ async function generate(msg) {
     elapsedMs: Date.now() - started,
     downloadedBytes,
     device,
+    backend: backend || "auto",
+    webgpuFeatures: webgpuFeatures || [],
     deviceErrors: deviceErrors || [],
     loadMs,
     firstTokenMs,
